@@ -1,0 +1,4641 @@
+--[[
+    AETHER RACE V4 HUB - v5.0.0 | Delta Executor (Android / iOS / PC)
+    Blox Fruits auto kaitun - viet lai tu ground truth, sua toan bo 29 loi ban cu.
+    Ghep 5 phan noi tiep trong cung mot chunk Lua:
+      P1 Header+Config+Compat+Services+Utils+Logger+AntiAFK+AntiKick
+      P2 Player+Movement(Tween/Fly)+Survival+Combat+Farm
+      P3 RaceV2V3+Gear+DoughKing
+      P4 Fragment+MoonHunter+ServerHop+RaceV4Trial
+      P5 Stats+UI+Main+Destroy+huong dan ghep file
+
+    Quy tac: khong dung API bi cam; ban phim chi qua VIM:SendKeyEvent;
+    touch chi qua firetouchinterest(root, part, 0) roi (root, part, 1);
+    du lieu nguoi cho chi doc tu LocalPlayer.Data; NPC chi qua CommF_;
+    khong quet BFS mu toan workspace.
+]]
+
+local Hub = {
+    Name = "AETHER RACE V4 HUB",
+    Version = "5.0.0",
+    Modules = {},
+    Runtime = { Running = false, InTrial = false, CurrentAction = "idle", StartedAt = 0, LastError = nil },
+}
+
+-- ============================================================================
+-- CONFIG
+-- ============================================================================
+do
+    local Config = {}
+
+    Config.Meta = {
+        Name = "AETHER RACE V4 HUB",
+        Version = "5.0.0",
+        Platform = "Delta Executor (Android / iOS / PC)",
+    }
+
+    -- Sea1 / Sea2 / Sea3: Primary la ID ban moi, Fallbacks la ID du phong.
+    Config.PlaceIds = {
+        Sea1 = { Primary = 2753915549, Fallbacks = {} },
+        Sea2 = { Primary = 79091703265657, Fallbacks = { 4442272183 } },
+        Sea3 = { Primary = 100117331123089, Fallbacks = { 7449423635 } },
+    }
+
+    -- Chi doc tu Players.LocalPlayer.Data (khong doc leaderstats / Attribute).
+    Config.PlayerData = {
+        Root = "Data",
+        Level = "Level",
+        Beli = "Beli",
+        Fragments = "Fragments",
+        DevilFruit = "DevilFruit",
+        SpawnPoint = "SpawnPoint",
+        Race = "Race",
+        Evolved = "Evolved",
+        A = "A",
+        B = "B",
+        C = "C",
+        -- Ten noi bo cua Rabbit la "Mink".
+        DisplayRaces = { "Human", "Rabbit", "Shark", "Angel", "Ghoul", "Cyborg" },
+    }
+
+    Config.Remotes = {
+        CommF_ = "CommF_",
+    }
+
+    -- ReplicatedStorage.Modules.Net: RE/* la RemoteEvent, RF/* la RemoteFunction.
+    Config.Net = {
+        ModuleName = "Net",
+        RE = {
+            RegisterAttack = "RegisterAttack",
+            RegisterHit = "RegisterHit",
+            ReceivedHit = "ReceivedHit",
+            AbilityProgressionEvent = "AbilityProgressionEvent",
+        },
+        RF = { AbilityProgressionFunction = "AbilityProgressionFunction" },
+    }
+
+    -- Truy cap truc tiep, khong quet BFS toan workspace.
+    Config.Paths = {
+        Replicated = {
+            Remotes = { "Remotes" },
+            NPCs = { "NPCs" },
+            Modules = { "Modules" },
+        },
+        Workspace = {
+            Enemies = { "Enemies" },
+            NPCs = { "NPCs" },
+            Locations = { "_WorldOrigin", "Locations" },
+            SeaBeasts = { "SeaBeasts" },
+            Map = { "Map" },
+        },
+    }
+
+    -- Hoa V2 nam truc tiep trong workspace.
+    Config.Flowers = { "Flower1", "Flower2" }
+
+    -- Chi gom cac lenh CommF_ da kiem chung tu ground truth.
+    Config.Commands = {
+        CheckV2 = { Args = { "Alchemist", "1" }, Expect = -2 },
+        CheckV3 = { Args = { "Wenlocktoad", "1" }, Expect = -2 },
+        CheckTempleDoor = { Args = { "CheckTempleDoor" } },
+        RaceV4Progress = { Args = { "RaceV4Progress", "Check" } },
+        UpgradeRaceCheck = { Args = { "UpgradeRace", "Check" } },
+        -- Ban hien tai tra ve nil; phai co fallback Backpack + xac nhan trong Config.
+        GetInventory = { Args = { "getInventory" } },
+    }
+
+    Config.Items = {
+        MirrorFractal = "Mirror Fractal",
+        BlueGear = "Blue Gear",
+    }
+
+    -- Kiem tra trang trang: Lighting:FindFirstChildOfClass("Sky").MoonTextureId.
+    Config.Moon = {
+        SkyClassName = "Sky",
+        MoonProperty = "MoonTextureId",
+        FullMoonIds = { "http://www.roblox.com/asset/?id=9709149431" },
+    }
+
+    Config.Keys = {
+        RaceAbility = "T",
+    }
+
+    Config.VirtualInput = {
+        KeyDownTime = 0.08,
+        SkillInterval = 0.12,
+    }
+
+    Config.Safety = {
+        LowHPThreshold = 7000,
+        ResumeHPPercent = 100,
+        SkyHideMinAltitude = 1200,
+        SkyHideMaxAltitude = 1800,
+        TweenSpeedMin = 250,
+        TweenSpeedMax = 320,
+        TweenSpeedDefault = 280,
+    }
+
+    Config.ModuleEnabled = {
+        AntiAFK = true,
+        AntiKick = true,
+        Player = true,
+        Movement = true,
+        Survival = true,
+        Combat = true,
+        Farm = true,
+        RaceV2V3 = true,
+        Gear = true,
+        DoughKing = true,
+        Fragment = true,
+        MoonHunter = true,
+        ServerHop = false,
+        RaceV4Trial = true,
+        Stats = true,
+        UI = true,
+    }
+
+    Config.Logger = { Level = "INFO", HistorySize = 300, Echo = true }
+
+    Config.AntiAFK = {
+        Enabled = true,
+        Interval = 60,
+        HoldTime = 0.08,
+        Key = "Space",
+    }
+
+    Config.AntiKick = {
+        Enabled = true,
+        BlockKick = true,
+        RejoinOnDisconnect = true,
+        -- Rejoin goi NGAY trong PlayerRemoving, khong hen gio sau khi da mat ket noi.
+    }
+
+    -- Toa do CFrame thuc te da quet tu game.
+    Config.Locations = {
+        Sea2 = {
+            Alchemist = CFrame.new(-2775, 72, -3569),
+            Arowe = CFrame.new(-1989, 125, -71),
+            Trevor = CFrame.new(-337, 331, 643),
+            SwanRoom = CFrame.new(2294, 12, 663),
+            Tort = CFrame.new(-309, 69, 356),
+            Experimic = CFrame.new(919, 125, 33454),
+            MysteriousScientist = CFrame.new(-6561, 309, -4749),
+            HumanV3Bosses = {
+                Diamond = CFrame.new(-1711, 199, -97),
+                Jeremy = CFrame.new(2338, 448, 700),
+                Orbitus = CFrame.new(-2138, 73, -4326),
+            },
+        },
+        Sea3 = {
+            DripMama = CFrame.new(-2138, 66, -12326),
+            SealedKing = CFrame.new(-5356, 313, -2493),
+            MysteriousForce = CFrame.new(3033, 2281, -7325),
+            TempleOfTime = CFrame.new(29000, 15001, -1),
+            TempleHitboxes = CFrame.new(28733, 14968, -87),
+            MysteriousForce3 = CFrame.new(28611, 14896, 105),
+            AncientOne = CFrame.new(28974, 14889, -119),
+            AncientClock = CFrame.new(29523, 15095, -88),
+            Indra = CFrame.new(-12484, 332, -7769),
+            Tort = CFrame.new(-12485, 333, -7565),
+            MysteriousScientist = CFrame.new(-5016, 314, -2821),
+            SecretTemple = CFrame.new(5226, 64, 859),
+            SealedCavern = CFrame.new(10346, -2227, 9646),
+        },
+    }
+
+    Hub.Config = Config
+end
+
+-- ============================================================================
+-- COMPAT: phat hien nang luc that cua executor, khong dat co dinh Flags.
+-- ============================================================================
+do
+    local Compat = { Flags = {}, Raw = {}, LastError = nil }
+    Hub.Compat = Compat
+
+    local function lookupGlobal(name)
+        if type(name) ~= "string" then return nil end
+        local okGenv, genv = pcall(function() return getgenv() end)
+        if okGenv and type(genv) == "table" then
+            local okValue, value = pcall(function() return genv[name] end)
+            if okValue and value ~= nil then return value end
+        end
+        local okFenv, fenv = pcall(function() return getfenv() end)
+        if okFenv and type(fenv) == "table" then
+            local okValue, value = pcall(function() return fenv[name] end)
+            if okValue and value ~= nil then return value end
+        end
+        local okRaw, value = pcall(function() return rawget(_G, name) end)
+        if okRaw then return value end
+        return nil
+    end
+
+    local function pickFunction(names)
+        local list = type(names) == "table" and names or { names }
+        for index = 1, #list do
+            local value = lookupGlobal(list[index])
+            if type(value) == "function" then return value, list[index] end
+        end
+        return nil, nil
+    end
+
+    -- HTTP: request hoac http_request (ground truth xac nhan hoat dong).
+    Compat.Raw.Request, Compat.Raw.RequestName = pickFunction({ "request", "http_request" })
+    Compat.Flags.Http = Compat.Raw.Request ~= nil
+    Compat.Flags.HttpService = Compat.Flags.Http
+
+    Compat.Raw.WriteFile = pickFunction("writefile")
+    Compat.Raw.ReadFile = pickFunction("readfile")
+    Compat.Flags.WriteFile = Compat.Raw.WriteFile ~= nil
+    Compat.Flags.ReadFile = Compat.Raw.ReadFile ~= nil
+    Compat.Flags.Files = Compat.Flags.WriteFile and Compat.Flags.ReadFile
+
+    Compat.Raw.SetClipboard = pickFunction("setclipboard")
+    Compat.Flags.Clipboard = Compat.Raw.SetClipboard ~= nil
+
+    Compat.Raw.QueueOnTeleport = pickFunction("queue_on_teleport")
+    Compat.Flags.QueueOnTeleport = Compat.Raw.QueueOnTeleport ~= nil
+
+    Compat.Raw.FireTouch = pickFunction("firetouchinterest")
+    Compat.Raw.FirePrompt = pickFunction("fireproximityprompt")
+    Compat.Flags.FireTouch = Compat.Raw.FireTouch ~= nil
+    Compat.Flags.FirePrompt = Compat.Raw.FirePrompt ~= nil
+
+    Compat.Raw.HookMetamethod = pickFunction("hookmetamethod")
+    Compat.Raw.GetNamecallMethod = pickFunction("getnamecallmethod")
+    Compat.Raw.NewCClosure = pickFunction("newcclosure")
+    Compat.Flags.HookMetamethod = Compat.Raw.HookMetamethod ~= nil
+    Compat.Flags.KickHook = Compat.Raw.HookMetamethod ~= nil and Compat.Raw.GetNamecallMethod ~= nil
+
+    -- VirtualInputManager: lay tu service hoac global cua executor.
+    local vimInstance = nil
+    local okVimService, vimService = pcall(function()
+        return game:GetService("VirtualInputManager")
+    end)
+    if okVimService and vimService then vimInstance = vimService end
+    if not vimInstance then
+        local candidate = lookupGlobal("VirtualInputManager")
+        if candidate ~= nil then vimInstance = candidate end
+    end
+    if vimInstance then
+        local okSendKey, sendKeyFn = pcall(function() return vimInstance.SendKeyEvent end)
+        if okSendKey and type(sendKeyFn) == "function" then
+            Compat.Raw.VirtualInputManager = vimInstance
+        end
+    end
+    Compat.Flags.VirtualInputManager = Compat.Raw.VirtualInputManager ~= nil
+
+    local okTeleportService, teleportService = pcall(function()
+        return game:GetService("TeleportService")
+    end)
+    if okTeleportService and teleportService then
+        Compat.Raw.TeleportService = teleportService
+    end
+    Compat.Flags.Teleport = Compat.Raw.TeleportService ~= nil
+    Compat.Flags.Protections = false
+
+    function Compat.WriteFile(path, content)
+        if not Compat.Raw.WriteFile then return false, "writefile_unavailable" end
+        local ok, err = pcall(Compat.Raw.WriteFile, tostring(path), tostring(content))
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+
+    function Compat.ReadFile(path)
+        if not Compat.Raw.ReadFile then return nil, "readfile_unavailable" end
+        local ok, content = pcall(Compat.Raw.ReadFile, tostring(path))
+        if not ok then Compat.LastError = tostring(content); return nil, Compat.LastError end
+        return content, nil
+    end
+
+    function Compat.SetClipboard(text)
+        if not Compat.Raw.SetClipboard then return false, "setclipboard_unavailable" end
+        local ok, err = pcall(Compat.Raw.SetClipboard, tostring(text))
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+
+    function Compat.QueueOnTeleport(code)
+        if not Compat.Raw.QueueOnTeleport then return false, "queue_on_teleport_unavailable" end
+        if type(code) ~= "string" then return false, "queue_code_must_be_string" end
+        local ok, err = pcall(Compat.Raw.QueueOnTeleport, code)
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+
+    -- firetouchinterest(root, part, 0/1): so nguyen 0/1, khong dung boolean.
+    function Compat.FireTouch(rootPart, targetPart, phase)
+        if not Compat.Raw.FireTouch then return false, "firetouch_unavailable" end
+        if typeof(rootPart) ~= "Instance" or typeof(targetPart) ~= "Instance" then
+            return false, "firetouch_invalid_part"
+        end
+        if phase ~= 0 and phase ~= 1 then return false, "firetouch_bad_phase" end
+        local ok, err = pcall(Compat.Raw.FireTouch, rootPart, targetPart, phase)
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+
+    -- Cham 0 truoc, 1 sau.
+    function Compat.Touch(rootPart, targetPart, holdSeconds)
+        if not Compat.Flags.FireTouch then return false, "firetouch_unavailable" end
+        local okBegin, errBegin = Compat.FireTouch(rootPart, targetPart, 0)
+        if not okBegin then return false, errBegin end
+        local waitTime = tonumber(holdSeconds) or 0.03
+        if waitTime > 0 then task.wait(waitTime) end
+        local okEnd, errEnd = Compat.FireTouch(rootPart, targetPart, 1)
+        if not okEnd then return false, errEnd end
+        return true, nil
+    end
+
+    function Compat.FirePrompt(prompt)
+        if not Compat.Raw.FirePrompt then return false, "fireprompt_unavailable" end
+        if typeof(prompt) ~= "Instance" then return false, "fireprompt_invalid" end
+        local ok, err = pcall(Compat.Raw.FirePrompt, prompt)
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+
+    function Compat.HookMetamethod(target, metamethodName, hookFunction)
+        if not Compat.Raw.HookMetamethod then return nil, "hookmetamethod_unavailable" end
+        if not Compat.Raw.GetNamecallMethod then return nil, "getnamecallmethod_unavailable" end
+        if type(hookFunction) ~= "function" then return nil, "hook_function_invalid" end
+        local wrapped = hookFunction
+        if Compat.Raw.NewCClosure then
+            local okWrap, cclosure = pcall(Compat.Raw.NewCClosure, hookFunction)
+            if okWrap and type(cclosure) == "function" then wrapped = cclosure end
+        end
+        local ok, original = pcall(Compat.Raw.HookMetamethod, target, metamethodName, wrapped)
+        if not ok then Compat.LastError = tostring(original); return nil, Compat.LastError end
+        if original == nil then return nil, "hook_returned_nil" end
+        return original, nil
+    end
+
+    function Compat.GetNamecallMethod()
+        if not Compat.Raw.GetNamecallMethod then return nil end
+        local ok, methodName = pcall(Compat.Raw.GetNamecallMethod)
+        if ok and type(methodName) == "string" then return methodName end
+        return nil
+    end
+
+    -- Gui phim duy nhat qua VirtualInputManager:SendKeyEvent(true/false, Enum.KeyCode, false, game).
+    function Compat.SendKey(keyName, isDown)
+        local vim = Compat.Raw.VirtualInputManager
+        if not vim then return false, "vim_unavailable" end
+        if type(keyName) ~= "string" then return false, "key_name_invalid" end
+        local okEnum, keyCode = pcall(function() return Enum.KeyCode[keyName] end)
+        if not okEnum or not keyCode then return false, "keycode_invalid" end
+        local ok, err = pcall(function()
+            vim:SendKeyEvent(isDown == true, keyCode, false, game)
+        end)
+        if not ok then Compat.LastError = tostring(err); return false, Compat.LastError end
+        return true, nil
+    end
+end
+
+-- ============================================================================
+-- SERVICES
+-- ============================================================================
+do
+    local Services = {}
+    Hub.Services = Services
+
+    local function getService(name)
+        local ok, service = pcall(function() return game:GetService(name) end)
+        if ok and service then return service end
+        return nil
+    end
+
+    Services.Players = getService("Players")
+    Services.ReplicatedStorage = getService("ReplicatedStorage")
+    Services.Workspace = workspace
+    Services.Lighting = getService("Lighting")
+    Services.TweenService = getService("TweenService")
+    Services.TeleportService = getService("TeleportService")
+    Services.RunService = getService("RunService")
+    Services.UserInputService = getService("UserInputService")
+    Services.HttpService = getService("HttpService")
+    Services.StarterGui = getService("StarterGui")
+    Services.CoreGui = getService("CoreGui")
+    Services.VirtualInputManager = Hub.Compat.Raw.VirtualInputManager
+end
+
+-- ============================================================================
+-- LOGGER
+-- ============================================================================
+do
+    local Logger = {}
+    Hub.Logger = Logger
+
+    local Config = Hub.Config
+    local LevelValues = { DEBUG = 1, INFO = 2, WARN = 3, ERROR = 4 }
+    local loggerConfig = Config.Logger or {}
+    local minLevel = LevelValues[loggerConfig.Level or "INFO"] or LevelValues.INFO
+    local maxHistory = tonumber(loggerConfig.HistorySize) or 300
+    local echoEnabled = loggerConfig.Echo ~= false
+    local history = {}
+    local listeners = {}
+    local nextListenerId = 0
+
+    local function write(levelName, moduleName, message)
+        if (LevelValues[levelName] or 2) < minLevel then return nil end
+        if message == nil then message = moduleName; moduleName = "Hub" end
+        local entry = {
+            Time = os.clock(),
+            Level = levelName,
+            Module = tostring(moduleName or "Hub"),
+            Message = tostring(message),
+        }
+        history[#history + 1] = entry
+        if #history > maxHistory then table.remove(history, 1) end
+        if echoEnabled then
+            local okPrint, _ = pcall(print, string.format(
+                "[%s][%s][%s] %s", Hub.Name, entry.Level, entry.Module, entry.Message
+            ))
+            if not okPrint then echoEnabled = false end
+        end
+        local deadIds = nil
+        for listenerId, callback in pairs(listeners) do
+            local okCall, _ = pcall(callback, entry)
+            if not okCall then
+                deadIds = deadIds or {}
+                deadIds[#deadIds + 1] = listenerId
+            end
+        end
+        if deadIds then
+            for index = 1, #deadIds do listeners[deadIds[index]] = nil end
+        end
+        return entry
+    end
+
+    function Logger.Debug(moduleName, message) return write("DEBUG", moduleName, message) end
+    function Logger.Info(moduleName, message) return write("INFO", moduleName, message) end
+    function Logger.Warn(moduleName, message) return write("WARN", moduleName, message) end
+    function Logger.Error(moduleName, message) return write("ERROR", moduleName, message) end
+
+    function Logger.Subscribe(callback)
+        if type(callback) ~= "function" then return nil end
+        nextListenerId = nextListenerId + 1
+        local listenerId = nextListenerId
+        listeners[listenerId] = callback
+        return function() listeners[listenerId] = nil end
+    end
+
+    function Logger.GetHistory()
+        local copy = {}
+        for index = 1, #history do copy[index] = history[index] end
+        return copy
+    end
+
+    function Logger.Clear()
+        for index = #history, 1, -1 do history[index] = nil end
+    end
+
+    function Logger.SetEcho(enabled) echoEnabled = enabled == true end
+
+    Logger.Info("Hub", string.format("%s v%s loaded", Hub.Name, Hub.Version))
+    Logger.Info("Compat", string.format(
+        "http=%s files=%s clipboard=%s queue=%s teleport=%s touch=%s prompt=%s kickHook=%s vim=%s",
+        Hub.Compat.Flags.Http and "on" or "off",
+        Hub.Compat.Flags.Files and "on" or "off",
+        Hub.Compat.Flags.Clipboard and "on" or "off",
+        Hub.Compat.Flags.QueueOnTeleport and "on" or "off",
+        Hub.Compat.Flags.Teleport and "on" or "off",
+        Hub.Compat.Flags.FireTouch and "on" or "off",
+        Hub.Compat.Flags.FirePrompt and "on" or "off",
+        Hub.Compat.Flags.KickHook and "on" or "off",
+        Hub.Compat.Flags.VirtualInputManager and "on" or "off"
+    ))
+end
+
+-- ============================================================================
+-- UTILS
+-- Moi pcall kiem tra dieu kien deu bat du 2 gia tri: local ok, result = pcall(...)
+-- ============================================================================
+do
+    local Utils = {}
+    Hub.Utils = Utils
+
+    local Config = Hub.Config
+    local Services = Hub.Services
+
+    function Utils.FindChild(parent, name, recursive)
+        if typeof(parent) ~= "Instance" then return nil end
+        local ok, child = pcall(function() return parent:FindFirstChild(name, recursive == true) end)
+        if ok then return child end
+        return nil
+    end
+
+    local findChild = Utils.FindChild
+
+    function Utils.IsA(instance, className)
+        if typeof(instance) ~= "Instance" or type(className) ~= "string" then return false end
+        local ok, result = pcall(function() return instance:IsA(className) end)
+        return ok == true and result == true
+    end
+
+    function Utils.ResolvePath(root, pathParts)
+        if typeof(root) ~= "Instance" or type(pathParts) ~= "table" then return nil end
+        local current = root
+        for index = 1, #pathParts do
+            current = findChild(current, pathParts[index], false)
+            if not current then return nil end
+        end
+        return current
+    end
+
+    function Utils.GetReplicatedFolder(key)
+        local path = Config.Paths.Replicated[key]
+        if not path then return nil end
+        return Utils.ResolvePath(Services.ReplicatedStorage, path)
+    end
+
+    function Utils.GetWorkspaceFolder(key)
+        local path = Config.Paths.Workspace[key]
+        if not path then return nil end
+        return Utils.ResolvePath(Services.Workspace, path)
+    end
+
+    function Utils.GetRemote(remoteName)
+        return findChild(Utils.GetReplicatedFolder("Remotes"), remoteName, false)
+    end
+
+    function Utils.GetNetModule()
+        return findChild(Utils.GetReplicatedFolder("Modules"), Config.Net.ModuleName, false)
+    end
+
+    function Utils.GetNetEndpoint(groupName, remoteName)
+        local netModule = Utils.GetNetModule()
+        local group = findChild(netModule, groupName, false)
+        return findChild(group, remoteName, false)
+    end
+
+    function Utils.GetSky()
+        local lighting = Services.Lighting
+        if not lighting then return nil end
+        local ok, sky = pcall(function() return lighting:FindFirstChildOfClass(Config.Moon.SkyClassName) end)
+        if ok and sky then return sky end
+        return nil
+    end
+
+    function Utils.IsFullMoon()
+        local sky = Utils.GetSky()
+        if not sky then return false end
+        local ok, textureId = pcall(function() return sky[Config.Moon.MoonProperty] end)
+        if not ok or type(textureId) ~= "string" then return false end
+        local fullMoonIds = Config.Moon.FullMoonIds
+        for index = 1, #fullMoonIds do
+            local id = fullMoonIds[index]
+            if textureId == id or string.find(textureId, id, 1, true) ~= nil then return true end
+        end
+        return false
+    end
+
+    -- Chi goi tren thu muc cu the (Enemies, NPCs, Locations, ...), khong goi workspace.
+    function Utils.FindDescendantByName(root, name, className)
+        if typeof(root) ~= "Instance" or type(name) ~= "string" then return nil end
+        local okDesc, descendants = pcall(function() return root:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil end
+        for index = 1, #descendants do
+            local instance = descendants[index]
+            if instance.Name == name and (className == nil or Utils.IsA(instance, className)) then
+                return instance
+            end
+        end
+        return nil
+    end
+
+    function Utils.FindDescendantByNames(root, names, className)
+        if type(names) ~= "table" then return nil end
+        for index = 1, #names do
+            local found = Utils.FindDescendantByName(root, names[index], className)
+            if found then return found end
+        end
+        return nil
+    end
+
+    function Utils.GetPosition(instance)
+        if typeof(instance) ~= "Instance" then return nil end
+        local ok, result = pcall(function()
+            if instance:IsA("BasePart") then return instance.Position end
+            if instance:IsA("Model") then
+                local primary = instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart")
+                if primary then return primary.Position end
+            end
+            return nil
+        end)
+        if ok and typeof(result) == "Vector3" then return result end
+        return nil
+    end
+
+    function Utils.FindNearestPart(root, names, originPosition, maxDistance, className)
+        if typeof(root) ~= "Instance" or type(names) ~= "table" then return nil, nil end
+        if typeof(originPosition) ~= "Vector3" then return nil, nil end
+        local okDesc, descendants = pcall(function() return root:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil, nil end
+        local wanted = {}
+        for index = 1, #names do wanted[names[index]] = true end
+        local bestPart, bestDistance = nil, nil
+        for index = 1, #descendants do
+            local instance = descendants[index]
+            if wanted[instance.Name] and Utils.IsA(instance, "BasePart") then
+                if className == nil or Utils.IsA(instance, className) then
+                    local okDistance, distance = pcall(function()
+                        return (instance.Position - originPosition).Magnitude
+                    end)
+                    if okDistance and distance ~= nil and (maxDistance == nil or distance <= maxDistance) then
+                        if bestDistance == nil or distance < bestDistance then
+                            bestPart, bestDistance = instance, distance
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart, bestDistance
+    end
+
+    function Utils.GetLocalPlayer()
+        local players = Services.Players
+        if not players then return nil end
+        local ok, player = pcall(function() return players.LocalPlayer end)
+        if ok and player then return player end
+        return nil
+    end
+
+    function Utils.GetCharacter()
+        local player = Utils.GetLocalPlayer()
+        if not player then return nil end
+        local ok, character = pcall(function() return player.Character end)
+        if ok and typeof(character) == "Instance" then return character end
+        return nil
+    end
+
+    function Utils.GetRootPart()
+        local rootPart = findChild(Utils.GetCharacter(), "HumanoidRootPart", false)
+        if rootPart and Utils.IsA(rootPart, "BasePart") then return rootPart end
+        return nil
+    end
+
+    function Utils.GetHumanoid()
+        local character = Utils.GetCharacter()
+        if not character then return nil end
+        local ok, humanoid = pcall(function() return character:FindFirstChildOfClass("Humanoid") end)
+        if ok and humanoid then return humanoid end
+        return nil
+    end
+
+    function Utils.GetPlayerDataFolder()
+        return findChild(Utils.GetLocalPlayer(), Config.PlayerData.Root, false)
+    end
+
+    function Utils.ReadValueObject(object)
+        if object == nil then return nil end
+        if typeof(object) == "Instance" then
+            local ok, value = pcall(function() return object.Value end)
+            if ok then return value end
+            return nil
+        end
+        return object
+    end
+
+    function Utils.GetDataValue(key)
+        return Utils.ReadValueObject(findChild(Utils.GetPlayerDataFolder(), key, false))
+    end
+
+    function Utils.GetLevel() return Utils.GetDataValue(Config.PlayerData.Level) end
+    function Utils.GetBeli() return Utils.GetDataValue(Config.PlayerData.Beli) end
+    function Utils.GetFragments() return Utils.GetDataValue(Config.PlayerData.Fragments) end
+    function Utils.GetDevilFruit() return Utils.GetDataValue(Config.PlayerData.DevilFruit) end
+    function Utils.GetSpawnPoint() return Utils.GetDataValue(Config.PlayerData.SpawnPoint) end
+    function Utils.GetRaceRaw() return Utils.GetDataValue(Config.PlayerData.Race) end
+
+    function Utils.GetRaceDisplay()
+        local raw = Utils.GetRaceRaw()
+        if raw == nil then return nil end
+        if raw == "Mink" then return "Rabbit" end
+        return raw
+    end
+
+    function Utils.RaceToInternal(displayName)
+        if displayName == "Rabbit" then return "Mink" end
+        return displayName
+    end
+
+    -- Doc day du Data.Race: Value, Evolved, A, B, C (neu ton tai).
+    function Utils.GetRaceInfo()
+        local info = { Raw = nil, Display = nil, Evolved = nil, A = nil, B = nil, C = nil }
+        local raceNode = findChild(Utils.GetPlayerDataFolder(), Config.PlayerData.Race, false)
+        if not raceNode then return info end
+        info.Raw = Utils.ReadValueObject(raceNode)
+        if info.Raw == "Mink" then info.Display = "Rabbit" else info.Display = info.Raw end
+        info.Evolved = Utils.ReadValueObject(findChild(raceNode, Config.PlayerData.Evolved, false))
+        info.A = Utils.ReadValueObject(findChild(raceNode, Config.PlayerData.A, false))
+        info.B = Utils.ReadValueObject(findChild(raceNode, Config.PlayerData.B, false))
+        info.C = Utils.ReadValueObject(findChild(raceNode, Config.PlayerData.C, false))
+        return info
+    end
+
+    -- CommF_:InvokeServer(...) -> ok (boolean), result (gia tri server tra ve / loi).
+    function Utils.CommF(...)
+        local remote = Utils.GetRemote(Config.Remotes.CommF_)
+        if not remote then return false, "commf_missing" end
+        local args = { ... }
+        local argCount = select("#", ...)
+        local ok, result = pcall(function()
+            return remote:InvokeServer(unpack(args, 1, argCount))
+        end)
+        return ok, result
+    end
+
+    function Utils.InvokeCommand(commandName)
+        local definition = Config.Commands[commandName]
+        if not definition or type(definition.Args) ~= "table" then return false, "command_unknown" end
+        return Utils.CommF(unpack(definition.Args))
+    end
+
+    -- Fallback khi getInventory tra nil: tim trong Backpack / Character.
+    function Utils.FindItemContainer(itemName)
+        if type(itemName) ~= "string" then return nil end
+        local backpack = findChild(Utils.GetLocalPlayer(), "Backpack", false)
+        local found = findChild(backpack, itemName, true)
+        if found then return found end
+        return findChild(Utils.GetCharacter(), itemName, true)
+    end
+end
+
+-- ============================================================================
+-- ANTI-AFK: chi dung VirtualInputManager:SendKeyEvent qua Compat.SendKey.
+-- ============================================================================
+do
+    local AntiAFK = {
+        Active = false,
+        Elapsed = 0,
+        HoldTimer = -1,
+        PendingRelease = false,
+        PressCount = 0,
+        LastKey = nil,
+    }
+    Hub.AntiAFK = AntiAFK
+
+    local Config = Hub.Config
+    local Compat = Hub.Compat
+    local Logger = Hub.Logger
+
+    function AntiAFK.Init()
+        AntiAFK.Active = false
+        AntiAFK.Elapsed = 0
+        AntiAFK.HoldTimer = -1
+        AntiAFK.PendingRelease = false
+        if not (Config.ModuleEnabled.AntiAFK and Config.AntiAFK.Enabled) then
+            Logger.Info("AntiAFK", "disabled_by_config")
+            return false
+        end
+        if not Compat.Flags.VirtualInputManager then
+            Logger.Warn("AntiAFK", "VirtualInputManager unavailable - AntiAFK disabled")
+            return false
+        end
+        local okEnum, keyCode = pcall(function() return Enum.KeyCode[Config.AntiAFK.Key] end)
+        if not okEnum or not keyCode then
+            Logger.Warn("AntiAFK", "keycode_invalid " .. tostring(Config.AntiAFK.Key))
+            return false
+        end
+        AntiAFK.Active = true
+        Logger.Info("AntiAFK", string.format(
+            "started interval=%.1fs hold=%.2fs key=%s",
+            tonumber(Config.AntiAFK.Interval) or 60,
+            tonumber(Config.AntiAFK.HoldTime) or 0.08,
+            tostring(Config.AntiAFK.Key)
+        ))
+        return true
+    end
+
+    function AntiAFK.SendKey(isDown)
+        return Compat.SendKey(Config.AntiAFK.Key, isDown)
+    end
+
+    function AntiAFK.Trigger()
+        if not AntiAFK.Active or AntiAFK.PendingRelease then return false end
+        local okDown, errDown = AntiAFK.SendKey(true)
+        if not okDown then
+            Logger.Warn("AntiAFK", "key_down_failed " .. tostring(errDown))
+            return false
+        end
+        AntiAFK.PendingRelease = true
+        AntiAFK.HoldTimer = tonumber(Config.AntiAFK.HoldTime) or 0.08
+        AntiAFK.Elapsed = 0
+        AntiAFK.PressCount = AntiAFK.PressCount + 1
+        AntiAFK.LastKey = Config.AntiAFK.Key
+        return true
+    end
+
+    function AntiAFK.Update(dt)
+        if not AntiAFK.Active then return end
+        local delta = tonumber(dt) or 0
+        if AntiAFK.PendingRelease then
+            AntiAFK.HoldTimer = AntiAFK.HoldTimer - delta
+            if AntiAFK.HoldTimer <= 0 then
+                local okUp, errUp = AntiAFK.SendKey(false)
+                if not okUp then Logger.Warn("AntiAFK", "key_up_failed " .. tostring(errUp)) end
+                AntiAFK.PendingRelease = false
+                AntiAFK.HoldTimer = -1
+            end
+            return
+        end
+        AntiAFK.Elapsed = AntiAFK.Elapsed + delta
+        if AntiAFK.Elapsed >= (tonumber(Config.AntiAFK.Interval) or 60) then
+            AntiAFK.Trigger()
+        end
+    end
+
+    function AntiAFK.Destroy()
+        if AntiAFK.PendingRelease then
+            AntiAFK.SendKey(false)
+            AntiAFK.PendingRelease = false
+        end
+        AntiAFK.Active = false
+        AntiAFK.HoldTimer = -1
+    end
+end
+
+-- ============================================================================
+-- ANTI-KICK: oldFunction khai bao TRUOC closure; PlayerRemoving rejoin NGAY.
+-- ============================================================================
+do
+    local AntiKick = {
+        Active = false,
+        HookInstalled = false,
+        BlockedKicks = 0,
+        RejoinAttempts = 0,
+        OldNamecall = nil,
+        RejoinHandler = nil,
+        LocalPlayer = nil,
+        Connections = {},
+    }
+    Hub.AntiKick = AntiKick
+
+    local Config = Hub.Config
+    local Compat = Hub.Compat
+    local Services = Hub.Services
+    local Logger = Hub.Logger
+
+    local function defaultRejoin()
+        local teleportService = Compat.Raw.TeleportService
+        local players = Services.Players
+        local player = AntiKick.LocalPlayer or (players and players.LocalPlayer)
+        if not teleportService or not player then return false, "teleport_unavailable" end
+        local placeId = game.PlaceId
+        local ok, err = pcall(function() teleportService:Teleport(placeId, player) end)
+        if not ok then return false, tostring(err) end
+        return true, nil
+    end
+
+    function AntiKick.RejoinNow()
+        AntiKick.RejoinAttempts = AntiKick.RejoinAttempts + 1
+        local handler = AntiKick.RejoinHandler or defaultRejoin
+        local ok, success, err = pcall(handler)
+        if not ok then
+            Logger.Error("AntiKick", "rejoin_handler_error " .. tostring(success))
+            return false
+        end
+        if success then
+            Logger.Info("AntiKick", "rejoin_submitted")
+            return true
+        end
+        Logger.Warn("AntiKick", "rejoin_failed " .. tostring(err))
+        return false
+    end
+
+    local function onPlayerRemoving(player)
+        if not AntiKick.Active then return end
+        local players = Services.Players
+        local localPlayer = AntiKick.LocalPlayer or (players and players.LocalPlayer)
+        if not localPlayer or player ~= localPlayer then return end
+        if not Config.AntiKick.RejoinOnDisconnect then return end
+        Logger.Warn("AntiKick", "local player removing - rejoin immediately")
+        AntiKick.RejoinNow()
+    end
+
+    function AntiKick.Init()
+        if AntiKick.Active then return true end
+        if not (Config.ModuleEnabled.AntiKick and Config.AntiKick.Enabled) then
+            Logger.Info("AntiKick", "disabled_by_config")
+            return false
+        end
+        AntiKick.LocalPlayer = Services.Players and Services.Players.LocalPlayer or nil
+
+        if Config.AntiKick.BlockKick and not AntiKick.HookInstalled then
+            if not Compat.Flags.KickHook then
+                Logger.Warn("AntiKick", "hookmetamethod/getnamecallmethod unavailable - kick hook skipped")
+            else
+                local oldFunction -- phai khai bao truoc closure de bat dung upvalue
+                local hookFunction = function(self, ...)
+                    if not AntiKick.Active then
+                        if oldFunction then return oldFunction(self, ...) end
+                        return nil
+                    end
+                    local methodName = Compat.GetNamecallMethod()
+                    if methodName == "Kick" then
+                        AntiKick.BlockedKicks = AntiKick.BlockedKicks + 1
+                        Logger.Warn("AntiKick", "blocked Kick #" .. tostring(AntiKick.BlockedKicks))
+                        return nil
+                    end
+                    if oldFunction then return oldFunction(self, ...) end
+                    return nil
+                end
+                local original, hookErr = Compat.HookMetamethod(game, "__namecall", hookFunction)
+                if original then
+                    oldFunction = original
+                    AntiKick.OldNamecall = original
+                    AntiKick.HookInstalled = true
+                    Compat.Flags.Protections = true
+                    Logger.Info("AntiKick", "namecall Kick hook installed")
+                else
+                    Logger.Warn("AntiKick", "hookmetamethod failed: " .. tostring(hookErr))
+                end
+            end
+        end
+
+        local players = Services.Players
+        if players and Config.AntiKick.RejoinOnDisconnect then
+            local okConnect, connection = pcall(function()
+                return players.PlayerRemoving:Connect(onPlayerRemoving)
+            end)
+            if okConnect and connection then
+                AntiKick.Connections[#AntiKick.Connections + 1] = connection
+            else
+                Logger.Warn("AntiKick", "PlayerRemoving connect failed")
+            end
+        end
+
+        AntiKick.Active = true
+        Logger.Info("AntiKick", string.format(
+            "started hook=%s rejoinOnDisconnect=%s",
+            AntiKick.HookInstalled and "on" or "off",
+            Config.AntiKick.RejoinOnDisconnect and "on" or "off"
+        ))
+        return true
+    end
+
+    function AntiKick.Destroy()
+        AntiKick.Active = false
+        Compat.Flags.Protections = false
+        for index = #AntiKick.Connections, 1, -1 do
+            local connection = AntiKick.Connections[index]
+            AntiKick.Connections[index] = nil
+            if connection then
+                local ok, err = pcall(function() connection:Disconnect() end)
+                if not ok then Logger.Warn("AntiKick", "disconnect_failed " .. tostring(err)) end
+            end
+        end
+    end
+end
+
+-- ============================================================================
+-- HET PHAN 1/5
+-- ============================================================================
+
+
+-- ============================================================================
+-- CONFIG EXTRA: cac section dung boi cac module P2..P5.
+-- Gia dinh phu thuoc phien ban game duoc ghi ro trong tung comment.
+-- ============================================================================
+do
+    local Config = Hub.Config
+    local Sea2Place = Config.PlaceIds.Sea2.Primary
+    local Sea3Place = Config.PlaceIds.Sea3.Primary
+
+    Config.General = {
+        AutoStart = true,
+        MainTickInterval = 0.1,
+    }
+
+    Config.Files = {
+        RootFolder = "AetherRaceV4Hub",
+        ProgressPrefix = "progress_",
+        SettingsFile = "settings.json",
+        ExcludedJobsFile = "excluded_jobs.json",
+    }
+
+    Config.Races = {
+        Order = { "Human", "Rabbit", "Cyborg", "Shark", "Angel", "Ghoul" },
+        Mode = "ALL",
+        Selected = "Human",
+    }
+
+    Config.V2 = {
+        Sea = "Sea2",
+        AlchemistTalk = { "Alchemist", "1" },
+        FlowerParts = { "Flower1", "Flower2" },
+        YellowFlowerKills = 160,
+        KillTimeout = 240,
+        TalkCooldown = 2,
+    }
+
+    Config.V3 = {
+        Sea = "Sea2",
+        TurnInCommand = { "Wenlocktoad", "1" },
+        -- Gia dinh: cau hinh hoi thoai NPC duoc xac nhan lai trong Config neu ten lenh khac.
+        TortTalk = { "Tort", "1" },
+        GhoulTalk = { "Arowe", "2" },
+        CyborgTalk = { "Arowe", "3" },
+        Bosses = {
+            Human = { Names = { "Diamond", "Jeremy", "Orbitus" }, Timeout = 240 },
+            Rabbit = { ChestNames = { "Chest", "Treasure Chest", "Wooden Chest" }, Count = 30, Timeout = 480, Radius = 900 },
+            Shark = { Timeout = 480, Radius = 1200 },
+            Angel = { KillsRequired = 1, Timeout = 300 },
+            Cyborg = { FruitKeyword = "Fruit", Timeout = 180 },
+            Ghoul = { KillsRequired = 5, Timeout = 420, KillsAllowAngel = true },
+        },
+    }
+
+    Config.Player = {
+        RespawnTimeout = 8,
+        CharacterTimeout = 10,
+        EquipDelay = 0.2,
+        TeleportCooldown = 20,
+    }
+
+    Config.Combat = {
+        SkillOrder = { "Z", "X", "C", "V" },
+        SkillInterval = 0.45,
+        AttackInterval = 0.18,
+        ClickHoldTime = 0.06,
+        AttackRange = 18,
+        ApproachDistance = 14,
+        ApproachTimeout = 12,
+        TargetSearchRadius = 450,
+        UseNetRemotes = true,
+        NetAttackInterval = 0.35,
+        MaxAttackSeconds = 180,
+    }
+
+    Config.Farm = {
+        ScanInterval = 0.35,
+        KillRadius = 500,
+        BossKillTimeout = 180,
+        QuestKillTimeout = 240,
+    }
+
+    Config.Gear = {
+        Sea = "Sea3",
+        MiragePeakNames = { "Peak", "Top", "Mountain", "Mirage" },
+        ResonanceHoldSeconds = 0.15,
+        BlueGearNames = { "Blue Gear", "BlueGear" },
+        BlueGearTimeout = 90,
+        MaxBlueGearAttempts = 6,
+        LeverNames = { "Lever", "Temple Lever", "Pull Lever" },
+        ClockNames = { "Ancient Clock", "AncientClock", "Clock" },
+        ClockPromptKeywords = { "place", "gear", "clock", "fit" },
+    }
+
+    Config.DoughKing = {
+        Sea = "Sea3",
+        BossNames = { "Dough King", "Cake Prince" },
+        SpawnCheck = { "CakePrinceSpawner", true },
+        SpawnerMobNames = { "Cake", "Candy", "Dough" },
+        Timeout = 240,
+        MaxHunts = 3,
+        RoundTimeout = 60,
+    }
+
+    Config.Fragment = {
+        TargetDefault = 20000,
+        PointNames = { "Fragment", "FragmentPoint", "Purple Point", "PurplePoint" },
+        ChestNames = { "Fragment Chest", "Treasure Chest" },
+        ScanInterval = 0.4,
+        TouchHold = 0.05,
+        RoundMobKills = 40,
+        UseDoughKingFallback = true,
+        DoughKingBelow = 500,
+        RecheckDelay = 0.6,
+    }
+
+    Config.MoonHunter = {
+        Enabled = true,
+        PollInterval = 1.0,
+        LockWhileFullMoon = true,
+    }
+
+    Config.ServerHop = {
+        Enabled = false,
+        MaxHops = 30,
+        MinPlayers = 0,
+        MaxPlayers = 12,
+        PageLimit = 100,
+        ExcludeTtlSeconds = 1800,
+        MaxExcluded = 200,
+        RetryCount = 3,
+        RetryBaseDelay = 1,
+        RetryMaxDelay = 8,
+        MinHopInterval = 3,
+        ServersUrl = "https://games.roblox.com/v1/games/%d/servers/Public?limit=%d&sortOrder=Asc&excludeFullGames=true",
+    }
+
+    Config.RaceV4Trial = {
+        Sea = "Sea3",
+        ProgressPoll = 3,
+        TrialTimeout = 600,
+        ActivationKey = "T",
+        HatchMobRadius = 220,
+        HatchChargeKills = 30,
+        HatchChargeTimeout = 120,
+        HatchFunctionArgs = { "Hatch" },
+        UpgradeCommand = { "UpgradeRace", "1" },
+        UpgradeMaxAttempts = 5,
+        StepDelay = 1.0,
+        TrialNames = {
+            Human = "Trial of Strength",
+            Rabbit = "Trial of Speed",
+            Cyborg = "Trial of the Machine",
+            Shark = "Trial of Water",
+            Angel = "Trial of the King",
+            Ghoul = "Trial of Carnage",
+        },
+        MobNames = { "Ancient Zombie", "Ancient Vampire", "Ancient" },
+    }
+
+    Config.Stats = {
+        SaveEverySeconds = 8,
+    }
+
+    Config.UI = {
+        Title = "AETHER RACE V4 HUB",
+        Width = 300,
+        Height = 420,
+        Font = "GothamMedium",
+        ToggleKey = "RightControl",
+        RefreshInterval = 0.4,
+        MaxLogLines = 12,
+        StartButtonText = "START",
+        StopButtonText = "STOP",
+    }
+end
+
+
+-- ============================================================================
+-- PLAYER: theo doi nhan vat, equip tool, doi sea bang TeleportService.
+-- ============================================================================
+do
+    local Player = {
+        Character = nil,
+        Humanoid = nil,
+        Root = nil,
+        Version = 0,
+        Connections = {},
+        LastTeleportAt = -1000,
+        CharacterAddedCount = 0,
+    }
+    Hub.Player = Player
+    Hub.Modules.Player = Player
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Services = Hub.Services
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+
+    local function bindCharacterSignals(player)
+        if not player then return end
+        local okAdded, addedConnection = pcall(function()
+            return player.CharacterAdded:Connect(function(character)
+                Player.Character = character
+                Player.Humanoid = nil
+                Player.Root = nil
+                Player.Version = Player.Version + 1
+                Player.CharacterAddedCount = Player.CharacterAddedCount + 1
+            end)
+        end)
+        if okAdded and addedConnection then
+            Player.Connections[#Player.Connections + 1] = addedConnection
+        else
+            Logger.Warn("Player", "CharacterAdded connect failed")
+        end
+        local okRemoving, removingConnection = pcall(function()
+            return player.CharacterRemoving:Connect(function()
+                Player.Character = nil
+                Player.Humanoid = nil
+                Player.Root = nil
+                Player.Version = Player.Version + 1
+            end)
+        end)
+        if okRemoving and removingConnection then
+            Player.Connections[#Player.Connections + 1] = removingConnection
+        end
+    end
+
+    function Player.Init()
+        local player = Utils.GetLocalPlayer()
+        if player then
+            Player.Character = player.Character
+            bindCharacterSignals(player)
+        else
+            Logger.Warn("Player", "LocalPlayer unavailable at Init")
+        end
+        return true
+    end
+
+    function Player.Refresh()
+        local character = Utils.GetCharacter()
+        if not character then
+            if Player.Character ~= nil then
+                Player.Character = nil
+                Player.Humanoid = nil
+                Player.Root = nil
+                Player.Version = Player.Version + 1
+            end
+            return nil
+        end
+        if character ~= Player.Character then
+            Player.Character = character
+            Player.Version = Player.Version + 1
+        end
+        local humanoid = Utils.GetHumanoid()
+        local root = Utils.GetRootPart()
+        Player.Humanoid = humanoid
+        Player.Root = root
+        return character
+    end
+
+    function Player.Update(_)
+        Player.Refresh()
+    end
+
+    function Player.GetCharacter() return Player.Character or Utils.GetCharacter() end
+    function Player.GetHumanoid() return Player.Humanoid or Utils.GetHumanoid() end
+    function Player.GetRoot() return Player.Root or Utils.GetRootPart() end
+
+    function Player.GetPosition()
+        local root = Player.GetRoot()
+        if root then return root.Position end
+        return nil
+    end
+
+    function Player.IsAlive()
+        local humanoid = Player.GetHumanoid()
+        return humanoid ~= nil and (tonumber(humanoid.Health) or 0) > 0
+    end
+
+    function Player.WaitForCharacter(timeout)
+        local deadline = os.clock() + (tonumber(timeout) or tonumber(Config.Player.CharacterTimeout) or 10)
+        while os.clock() < deadline do
+            Player.Refresh()
+            if Player.IsAlive() and Player.GetRoot() ~= nil then return true end
+            task.wait(0.1)
+        end
+        return false
+    end
+
+    function Player.WaitForRespawn(timeout)
+        local deadline = os.clock() + (tonumber(timeout) or tonumber(Config.Player.RespawnTimeout) or 8)
+        while os.clock() < deadline do
+            local humanoid = Player.GetHumanoid()
+            local root = Player.GetRoot()
+            if humanoid and root and (tonumber(humanoid.Health) or 0) > 0 then return true end
+            task.wait(0.15)
+        end
+        return false
+    end
+
+    -- Equip Tool trong Backpack theo tu khoa ten (khong tim leaderstats/Attribute).
+    function Player.EquipTool(keyword)
+        local humanoid = Player.GetHumanoid()
+        local character = Player.GetCharacter()
+        local player = Utils.GetLocalPlayer()
+        if not humanoid or not character or not player then return false, "no_character" end
+        local backpack = Utils.FindChild(player, "Backpack", false)
+        local containers = { backpack, character }
+        local wanted = string.lower(tostring(keyword or ""))
+        for index = 1, #containers do
+            local container = containers[index]
+            if container then
+                local okChildren, children = pcall(function() return container:GetChildren() end)
+                if okChildren and type(children) == "table" then
+                    for childIndex = 1, #children do
+                        local item = children[childIndex]
+                        if Utils.IsA(item, "Tool") then
+                            local itemName = string.lower(tostring(item.Name))
+                            if wanted == "" or string.find(itemName, wanted, 1, true) ~= nil then
+                                local okEquip, equipErr = pcall(function() humanoid:EquipTool(item) end)
+                                if okEquip then
+                                    task.wait(tonumber(Config.Player.EquipDelay) or 0.2)
+                                    return true, item.Name
+                                end
+                                Logger.Debug("Player", "EquipTool failed " .. tostring(equipErr))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return false, "tool_not_found"
+    end
+
+    function Player.UnequipTools()
+        local humanoid = Player.GetHumanoid()
+        if not humanoid then return false end
+        local ok, err = pcall(function() humanoid:UnequipTools() end)
+        if not ok then Logger.Warn("Player", "UnequipTools failed " .. tostring(err)) end
+        return ok
+    end
+
+    -- Xac dinh sea hien tai tu PlaceId.
+    function Player.GetCurrentSea()
+        local placeId = game.PlaceId
+        for seaKey, info in pairs(Config.PlaceIds) do
+            if info.Primary == placeId then return seaKey end
+            if type(info.Fallbacks) == "table" then
+                for index = 1, #info.Fallbacks do
+                    if info.Fallbacks[index] == placeId then return seaKey end
+                end
+            end
+        end
+        return nil
+    end
+
+    function Player.IsInSea(seaKey)
+        return seaKey == nil or Player.GetCurrentSea() == seaKey
+    end
+
+    -- "here" | "teleporting" | "failed" | "unknown"
+    function Player.EnsurePlace(seaKey)
+        local info = Config.PlaceIds[seaKey]
+        if not info then return "unknown" end
+        if Player.GetCurrentSea() == seaKey then return "here" end
+        local now = os.clock()
+        if now - (Player.LastTeleportAt or -1000) < (tonumber(Config.Player.TeleportCooldown) or 20) then
+            return "teleporting"
+        end
+        local teleportService = Services.TeleportService or Compat.Raw.TeleportService
+        local localPlayer = Utils.GetLocalPlayer()
+        if not teleportService or not localPlayer then return "failed" end
+        Player.LastTeleportAt = now
+        local candidateIds = { info.Primary }
+        if type(info.Fallbacks) == "table" then
+            for index = 1, #info.Fallbacks do candidateIds[#candidateIds + 1] = info.Fallbacks[index] end
+        end
+        for index = 1, #candidateIds do
+            local ok, err = pcall(function()
+                teleportService:Teleport(candidateIds[index], localPlayer)
+            end)
+            if ok then
+                Logger.Info("Player", string.format("teleport requested sea=%s placeId=%s", tostring(seaKey), tostring(candidateIds[index])))
+                return "teleporting"
+            end
+            Logger.Warn("Player", "teleport failed " .. tostring(err))
+        end
+        return "failed"
+    end
+
+    function Player.Destroy()
+        for index = #Player.Connections, 1, -1 do
+            local connection = Player.Connections[index]
+            Player.Connections[index] = nil
+            if connection then
+                local ok, err = pcall(function() connection:Disconnect() end)
+                if not ok then Logger.Warn("Player", "disconnect failed " .. tostring(err)) end
+            end
+        end
+    end
+end
+
+-- ============================================================================
+-- MOVEMENT: di chuyen chinh bang TweenService 250..320 studs/s.
+-- Khong SetNetworkOwner, khong part rac.
+-- ============================================================================
+do
+    local Movement = {
+        Active = false,
+        Generation = 0,
+        LastError = nil,
+        LastSpeed = 0,
+        Anchored = false,
+        Tweens = 0,
+    }
+    Hub.Movement = Movement
+    Hub.Modules.Movement = Movement
+
+    local Config = Hub.Config
+    local Services = Hub.Services
+    local Logger = Hub.Logger
+
+    local function clampSpeed(speed)
+        local minSpeed = tonumber(Config.Safety.TweenSpeedMin) or 250
+        local maxSpeed = tonumber(Config.Safety.TweenSpeedMax) or 320
+        local value = tonumber(speed) or tonumber(Config.Safety.TweenSpeedDefault) or 280
+        if value < minSpeed then value = minSpeed end
+        if value > maxSpeed then value = maxSpeed end
+        return value
+    end
+
+    function Movement.Cancel()
+        Movement.Generation = Movement.Generation + 1
+        Movement.Active = false
+    end
+
+    function Movement.SetAnchored(anchored)
+        local root = Hub.Player.GetRoot()
+        if not root then return false end
+        local flag = anchored == true
+        local ok, err = pcall(function() root.Anchored = flag end)
+        if not ok then
+            Movement.LastError = tostring(err)
+            return false
+        end
+        Movement.Anchored = flag
+        return true
+    end
+
+    -- TweenTo(targetCFrame, options) -> ok, err
+    -- options: Speed, ArriveDistance, Timeout, IsCancelled (function)
+    function Movement.TweenTo(targetCFrame, options)
+        local opts = options or {}
+        if typeof(targetCFrame) ~= "CFrame" then return false, "bad_target_cframe" end
+        local tweenService = Services.TweenService
+        if not tweenService then return false, "tween_service_missing" end
+        local root = Hub.Player.GetRoot()
+        if not root then return false, "no_root" end
+
+        Movement.Generation = Movement.Generation + 1
+        local generation = Movement.Generation
+        Movement.Active = true
+        Movement.LastError = nil
+
+        if root.Anchored then
+            pcall(function() root.Anchored = false end)
+            Movement.Anchored = false
+        end
+
+        local speed = clampSpeed(opts.Speed)
+        local arrive = tonumber(opts.ArriveDistance) or 4
+        local timeout = tonumber(opts.Timeout) or 30
+        local isCancelled = opts.IsCancelled
+        local startedAt = os.clock()
+        local resultOk, resultErr = true, nil
+
+        while true do
+            if generation ~= Movement.Generation then
+                resultOk, resultErr = false, "cancelled"
+                break
+            end
+            if type(isCancelled) == "function" and isCancelled() == true then
+                resultOk, resultErr = false, "cancelled"
+                break
+            end
+            local currentRoot = Hub.Player.GetRoot()
+            if not currentRoot then
+                resultOk, resultErr = false, "no_root"
+                break
+            end
+            local okPos, currentPos = pcall(function() return currentRoot.Position end)
+            if not okPos or typeof(currentPos) ~= "Vector3" then
+                resultOk, resultErr = false, "no_position"
+                break
+            end
+            local targetPos = targetCFrame.Position
+            local delta = targetPos - currentPos
+            local distance = delta.Magnitude
+            if distance <= arrive then
+                break
+            end
+            if os.clock() - startedAt > timeout then
+                resultOk, resultErr = false, "timeout"
+                break
+            end
+
+            local stepDistance = math.min(distance, speed * 0.25)
+            local direction = delta.Unit
+            local nextPos = currentPos + direction * stepDistance
+            local lookVector = targetCFrame.LookVector
+            if lookVector.Magnitude < 0.01 then lookVector = direction end
+            local goalCFrame = CFrame.new(nextPos, nextPos + lookVector)
+            local duration = math.max(0.02, stepDistance / speed)
+
+            local okCreate, tween = pcall(function()
+                return tweenService:Create(currentRoot, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goalCFrame })
+            end)
+            if not okCreate or not tween then
+                resultOk, resultErr = false, "tween_create_failed"
+                break
+            end
+            local okPlay, playErr = pcall(function() tween:Play() end)
+            if not okPlay then
+                resultOk, resultErr = false, "tween_play_failed:" .. tostring(playErr)
+                break
+            end
+            Movement.Tweens = Movement.Tweens + 1
+            Movement.LastSpeed = speed
+
+            local tweenStarted = os.clock()
+            local tweenDone = false
+            while not tweenDone do
+                if generation ~= Movement.Generation then
+                    pcall(function() tween:Cancel() end)
+                    resultOk, resultErr = false, "cancelled"
+                    break
+                end
+                if type(isCancelled) == "function" and isCancelled() == true then
+                    pcall(function() tween:Cancel() end)
+                    resultOk, resultErr = false, "cancelled"
+                    break
+                end
+                local okState, state = pcall(function() return tween.PlaybackState end)
+                if not okState or state ~= Enum.PlaybackState.Playing then
+                    tweenDone = true
+                    break
+                end
+                if os.clock() - tweenStarted > duration + 2 then
+                    pcall(function() tween:Cancel() end)
+                    resultOk, resultErr = false, "tween_stall"
+                    break
+                end
+                task.wait(0.03)
+            end
+            if not resultOk then break end
+        end
+
+        if generation == Movement.Generation then Movement.Active = false end
+        Movement.LastError = resultErr
+        return resultOk, resultErr
+    end
+
+    -- Bay toi diem dich va neo lai (dung cho Survival tren khong).
+    function Movement.FlyAndAnchor(targetCFrame, options)
+        local ok, err = Movement.TweenTo(targetCFrame, options)
+        if not ok then return false, err end
+        Movement.SetAnchored(true)
+        return true, nil
+    end
+
+    function Movement.Stop()
+        Movement.Cancel()
+        Movement.SetAnchored(false)
+    end
+
+    function Movement.Destroy()
+        Movement.Cancel()
+        Movement.SetAnchored(false)
+    end
+end
+
+-- ============================================================================
+-- SURVIVAL: HP < 7000 -> bay len troi (Y + 1200..1800) neo lai, cho hoi 100% HP
+-- roi tro ve vi tri cu. Khong bao gio chui duoi dat / chet duoi.
+-- ============================================================================
+do
+    local Survival = {
+        Hidden = false,
+        AnchorCFrame = nil,
+        SavedCFrame = nil,
+        EnteredAt = 0,
+        Enters = 0,
+        Exits = 0,
+        Active = true,
+    }
+    Hub.Survival = Survival
+    Hub.Modules.Survival = Survival
+
+    local Config = Hub.Config
+    local Logger = Hub.Logger
+
+    function Survival.IsHidden()
+        return Survival.Hidden == true
+    end
+
+    local function readHealth()
+        local humanoid = Hub.Player.GetHumanoid()
+        if not humanoid then return nil, nil, nil end
+        local okHealth, health = pcall(function() return humanoid.Health end)
+        local okMax, maxHealth = pcall(function() return humanoid.MaxHealth end)
+        if not okHealth or not okMax then return nil, nil, nil end
+        return tonumber(health), tonumber(maxHealth), humanoid
+    end
+
+    local function enterSafe()
+        local humanoid = Hub.Player.GetHumanoid()
+        local root = Hub.Player.GetRoot()
+        if not humanoid or not root then return false end
+        local okHealth, health = pcall(function() return humanoid.Health end)
+        if not okHealth or (tonumber(health) or 0) <= 0 then return false end
+        if (tonumber(health) or 0) >= tonumber(Config.Safety.LowHPThreshold) then return false end
+
+        local okPos, startCFrame = pcall(function() return root.CFrame end)
+        if not okPos or typeof(startCFrame) ~= "CFrame" then return false end
+        Survival.SavedCFrame = startCFrame
+
+        local minAlt = tonumber(Config.Safety.SkyHideMinAltitude) or 1200
+        local maxAlt = tonumber(Config.Safety.SkyHideMaxAltitude) or 1800
+        local addAltitude = minAlt + math.random() * (maxAlt - minAlt)
+        local basePos = startCFrame.Position
+        local skyCFrame = CFrame.new(basePos.X, basePos.Y + addAltitude, basePos.Z)
+        Survival.AnchorCFrame = skyCFrame
+
+        Logger.Warn("Survival", string.format("HP %.0f < %.0f -> bay len troi +%.0f studs", tonumber(health) or 0, tonumber(Config.Safety.LowHPThreshold) or 7000, addAltitude))
+        local okFly, flyErr = Hub.Movement.FlyAndAnchor(skyCFrame, {
+            Speed = Config.Safety.TweenSpeedMax,
+            Timeout = 40,
+            ArriveDistance = 2,
+            IsCancelled = function()
+                local current = Hub.Player.GetHumanoid()
+                return current == nil
+            end,
+        })
+        if not okFly then
+            Logger.Warn("Survival", "fly_to_sky_failed " .. tostring(flyErr))
+            if flyErr ~= "cancelled" then return false end
+        end
+        Survival.Hidden = true
+        Survival.EnteredAt = os.clock()
+        Survival.Enters = Survival.Enters + 1
+        return true
+    end
+
+    local function exitSafe()
+        local humanoid = Hub.Player.GetHumanoid()
+        local root = Hub.Player.GetRoot()
+        if not humanoid or not root then return false end
+        local okHealth, health = pcall(function() return humanoid.Health end)
+        local okMax, maxHealth = pcall(function() return humanoid.MaxHealth end)
+        if not okHealth or not okMax then return false end
+        local resumePercent = tonumber(Config.Safety.ResumeHPPercent) or 100
+        local resumeTarget = (tonumber(maxHealth) or 0) * (resumePercent / 100)
+        if (tonumber(health) or 0) < resumeTarget then return false end
+        if tonumber(maxHealth) == 0 then return false end
+
+        Hub.Movement.SetAnchored(false)
+        local destination = Survival.SavedCFrame or Survival.AnchorCFrame
+        if destination then
+            local okBack, backErr = Hub.Movement.TweenTo(destination, {
+                Speed = Config.Safety.TweenSpeedMax,
+                Timeout = 40,
+                ArriveDistance = 3,
+            })
+            if not okBack then
+                Logger.Warn("Survival", "return_failed " .. tostring(backErr))
+            end
+        end
+        Survival.Hidden = false
+        Survival.SavedCFrame = nil
+        Survival.AnchorCFrame = nil
+        Survival.Exits = Survival.Exits + 1
+        Logger.Info("Survival", string.format("HP %.0f/%.0f day -> tro lai vi tri cu", tonumber(health) or 0, tonumber(maxHealth) or 0))
+        return true
+    end
+
+    function Survival.EnterSafe()
+        return enterSafe()
+    end
+
+    function Survival.ExitSafe()
+        return exitSafe()
+    end
+
+    function Survival.Update(_)
+        local health, maxHealth = readHealth()
+        if not health or not maxHealth or maxHealth <= 0 then return end
+        if not Survival.Hidden then
+            if health > 0 and health < tonumber(Config.Safety.LowHPThreshold) then
+                enterSafe()
+            end
+        else
+            local root = Hub.Player.GetRoot()
+            if not root then
+                Survival.Hidden = false
+                return
+            end
+            local anchorCFrame = Survival.AnchorCFrame
+            if anchorCFrame then
+                local okPos, currentPos = pcall(function() return root.Position end)
+                if okPos and typeof(currentPos) == "Vector3" then
+                    local drift = (currentPos - anchorCFrame.Position).Magnitude
+                    if drift > 10 then
+                        pcall(function() root.CFrame = anchorCFrame end)
+                    end
+                end
+            end
+            exitSafe()
+        end
+    end
+
+    function Survival.Init()
+        Survival.Hidden = false
+        Survival.SavedCFrame = nil
+        Survival.AnchorCFrame = nil
+        return true
+    end
+
+    function Survival.Destroy()
+        if Survival.Hidden then
+            local root = Hub.Player.GetRoot()
+            if root then pcall(function() root.Anchored = false end) end
+        end
+        Survival.Hidden = false
+        Survival.SavedCFrame = nil
+        Survival.AnchorCFrame = nil
+    end
+end
+
+
+-- ============================================================================
+-- COMBAT: phim skill Z/X/C/V qua VirtualInputManager, click qua VIM
+-- SendMouseButtonEvent, Net remote RE/RegisterAttack + RE/RegisterHit.
+-- Sea Beast chi danh skill (mien nhiem M1).
+-- ============================================================================
+do
+    local Combat = {
+        Active = false,
+        Attacking = false,
+        LastError = nil,
+        Clicks = 0,
+        SkillPresses = 0,
+        NetFires = 0,
+    }
+    Hub.Combat = Combat
+    Hub.Modules.Combat = Combat
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Services = Hub.Services
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+
+    function Combat.PressKey(keyName)
+        local okDown, errDown = Compat.SendKey(keyName, true)
+        if not okDown then return false, errDown end
+        task.wait(tonumber(Config.VirtualInput.KeyDownTime) or 0.08)
+        local okUp, errUp = Compat.SendKey(keyName, false)
+        if not okUp then return false, errUp end
+        Combat.SkillPresses = Combat.SkillPresses + 1
+        return true, nil
+    end
+
+    function Combat.UseSkills()
+        local skillOrder = Config.Combat.SkillOrder
+        if type(skillOrder) ~= "table" then return false end
+        for index = 1, #skillOrder do
+            if not Combat.Active then return false end
+            if Hub.Survival and Hub.Survival.IsHidden() then return false end
+            Combat.PressKey(skillOrder[index])
+            task.wait(tonumber(Config.VirtualInput.SkillInterval) or 0.12)
+        end
+        return true
+    end
+
+    -- WorldToViewportPoint -> (vec3, onScreen); phai bat du 2 gia tri.
+    function Combat.ResolveClickPoint(worldPosition)
+        local camera = Services.Workspace and Services.Workspace.CurrentCamera
+        if not camera then return nil, false end
+        local ok, vec3, onScreen = pcall(function()
+            local point, visible = camera:WorldToViewportPoint(worldPosition)
+            return point, visible
+        end)
+        if not ok or typeof(vec3) ~= "Vector3" then return nil, false end
+        return vec3, onScreen == true
+    end
+
+    function Combat.ClickAtWorld(worldPosition)
+        local vim = Compat.Raw.VirtualInputManager
+        if not vim then return false, "vim_unavailable" end
+        local vec3, onScreen = Combat.ResolveClickPoint(worldPosition)
+        if not vec3 then return false, "resolve_failed" end
+        if not onScreen then return false, "offscreen" end
+        local clickPos = Vector2.new(vec3.X, vec3.Y)
+        local hold = tonumber(Config.Combat.ClickHoldTime) or 0.06
+        local okDown, errDown = pcall(function()
+            vim:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, true, game, 0)
+        end)
+        if not okDown then
+            Combat.LastError = tostring(errDown)
+            return false, Combat.LastError
+        end
+        task.wait(hold)
+        pcall(function()
+            vim:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, false, game, 0)
+        end)
+        Combat.Clicks = Combat.Clicks + 1
+        return true, nil
+    end
+
+    -- RE/RegisterAttack + RE/RegisterHit (fire khong co arg, pcall, khong crash).
+    function Combat.FireNetAttack()
+        if not Config.Combat.UseNetRemotes then return false, "disabled" end
+        local reAttack = Utils.GetNetEndpoint("RE", Config.Net.RE.RegisterAttack)
+        local reHit = Utils.GetNetEndpoint("RE", Config.Net.RE.RegisterHit)
+        local fired = false
+        if reAttack then
+            local okFire, fireErr = pcall(function() reAttack:FireServer() end)
+            if okFire then fired = true else Combat.LastError = tostring(fireErr) end
+        end
+        if reHit then
+            local okFire, fireErr = pcall(function() reHit:FireServer() end)
+            if okFire then fired = true else Combat.LastError = tostring(fireErr) end
+        end
+        if fired then Combat.NetFires = Combat.NetFires + 1 end
+        return fired, nil
+    end
+
+    function Combat.Stop()
+        Combat.Active = false
+        Combat.Attacking = false
+    end
+
+    function Combat.IsAttacking()
+        return Combat.Attacking == true
+    end
+
+    local function isCancelled(options)
+        if not Combat.Active then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        if options and type(options.IsCancelled) == "function" and options.IsCancelled() == true then return true end
+        return false
+    end
+
+    -- target = { Root, Humanoid, Name, IsSeaBeast }
+    function Combat.Attack(target, options)
+        local opts = options or {}
+        if type(target) ~= "table" then return false, "no_target" end
+        local targetRoot = target.Root
+        local targetHumanoid = target.Humanoid
+        if not targetRoot or not targetHumanoid then return false, "target_incomplete" end
+        local token = opts.Token
+        local timeout = tonumber(opts.Timeout) or tonumber(Config.Combat.MaxAttackSeconds) or 180
+        local deadline = os.clock() + timeout
+        local seaBeast = target.IsSeaBeast == true or opts.SeaBeast == true
+        local attackRange = tonumber(Config.Combat.AttackRange) or 18
+        local approachDistance = tonumber(Config.Combat.ApproachDistance) or 14
+
+        Combat.Active = true
+        Combat.Attacking = true
+        local nextSkillAt = 0
+        local nextNetAt = 0
+        local nextClickAt = 0
+        local result, reason = false, "timeout"
+
+        while os.clock() < deadline do
+            if token and token.Cancelled == true then result, reason = false, "cancelled"; break end
+            if isCancelled(opts) then result, reason = false, "cancelled"; break end
+
+            local okRoot, rootInstance = pcall(function() return targetRoot.Parent ~= nil end)
+            local okHp, targetHp = pcall(function() return targetHumanoid.Health end)
+            if not okRoot or not rootInstance or not okHp or (tonumber(targetHp) or 0) <= 0 then
+                result, reason = true, "target_dead"
+                break
+            end
+
+            local myRoot = Hub.Player.GetRoot()
+            local okPos, targetPos = pcall(function() return targetRoot.Position end)
+            if not myRoot or not okPos or typeof(targetPos) ~= "Vector3" then
+                task.wait(0.1)
+            else
+                local myPos = myRoot.Position
+                local delta = targetPos - myPos
+                local distance = delta.Magnitude
+                if distance > attackRange then
+                    local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+                    if flatDelta.Magnitude < 0.5 then flatDelta = Vector3.new(1, 0, 0) end
+                    local goalPos = targetPos - flatDelta.Unit * approachDistance
+                    local goalCFrame = CFrame.new(goalPos, Vector3.new(targetPos.X, goalPos.Y, targetPos.Z))
+                    Hub.Movement.TweenTo(goalCFrame, {
+                        Speed = Config.Safety.TweenSpeedMax,
+                        Timeout = tonumber(Config.Combat.ApproachTimeout) or 12,
+                        ArriveDistance = 5,
+                        IsCancelled = function()
+                            if not Combat.Active then return true end
+                            if Hub.Survival and Hub.Survival.IsHidden() then return true end
+                            if token and token.Cancelled == true then return true end
+                            return false
+                        end,
+                    })
+                else
+                    local now = os.clock()
+                    if now >= nextSkillAt then
+                        Combat.UseSkills()
+                        nextSkillAt = now + (tonumber(Config.Combat.SkillInterval) or 0.45)
+                    end
+                    if not seaBeast and now >= nextClickAt then
+                        Combat.ClickAtWorld(targetPos)
+                        nextClickAt = now + (tonumber(Config.Combat.AttackInterval) or 0.18)
+                        pcall(function()
+                            local currentPos = myRoot.Position
+                            myRoot.CFrame = CFrame.new(currentPos, Vector3.new(targetPos.X, currentPos.Y, targetPos.Z))
+                        end)
+                    end
+                    if now >= nextNetAt then
+                        Combat.FireNetAttack()
+                        nextNetAt = now + (tonumber(Config.Combat.NetAttackInterval) or 0.35)
+                    end
+                    task.wait(0.05)
+                end
+            end
+        end
+
+        Combat.Attacking = false
+        if not Combat.Active then Combat.Active = false end
+        return result, reason
+    end
+
+    function Combat.Init()
+        Combat.Active = false
+        Combat.Attacking = false
+        if not Compat.Flags.VirtualInputManager then
+            Logger.Warn("Combat", "VirtualInputManager unavailable - skill/click se khong gui duoc")
+        end
+        return true
+    end
+
+    function Combat.Update(_)
+    end
+
+    function Combat.Destroy()
+        Combat.Stop()
+    end
+end
+
+-- ============================================================================
+-- FARM: quet dung thu muc truc tiep (Enemies, SeaBeasts, Flower1/2), khong BFS.
+-- ============================================================================
+do
+    local Farm = {
+        Active = false,
+        Kills = 0,
+        BossKills = 0,
+        FlowersCollected = 0,
+        ChestsCollected = 0,
+        LastError = nil,
+    }
+    Hub.Farm = Farm
+    Hub.Modules.Farm = Farm
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+
+    local function lower(text)
+        return string.lower(tostring(text or ""))
+    end
+
+    local function nameMatches(entityName, patterns)
+        if type(patterns) ~= "table" or #patterns == 0 then return true end
+        local lname = lower(entityName)
+        for index = 1, #patterns do
+            if string.find(lname, lower(patterns[index]), 1, true) ~= nil then return true end
+        end
+        return false
+    end
+
+    local function collectEntries(folder, patterns)
+        local entries = {}
+        if typeof(folder) ~= "Instance" then return entries end
+        local okChildren, children = pcall(function() return folder:GetChildren() end)
+        if not okChildren or type(children) ~= "table" then return entries end
+        for index = 1, #children do
+            local child = children[index]
+            local humanoid = nil
+            local root = nil
+            if Utils.IsA(child, "Model") then
+                local okHum, hum = pcall(function() return child:FindFirstChildOfClass("Humanoid") end)
+                if okHum and hum then humanoid = hum end
+                local okRoot, primary = pcall(function() return child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart end)
+                if okRoot and primary then root = primary end
+            end
+            if humanoid and root then
+                local okHp, hp = pcall(function() return humanoid.Health end)
+                if okHp and (tonumber(hp) or 0) > 0 and nameMatches(child.Name, patterns) then
+                    entries[#entries + 1] = {
+                        Model = child,
+                        Root = root,
+                        Humanoid = humanoid,
+                        Name = child.Name,
+                    }
+                end
+            end
+        end
+        return entries
+    end
+
+    local function nearestEntry(entries, originPosition, maxDistance)
+        local best, bestDistance = nil, nil
+        for index = 1, #entries do
+            local entry = entries[index]
+            local okPos, position = pcall(function() return entry.Root.Position end)
+            if okPos and typeof(position) == "Vector3" then
+                local distance = (position - originPosition).Magnitude
+                if (maxDistance == nil or distance <= maxDistance) and (bestDistance == nil or distance < bestDistance) then
+                    best, bestDistance = entry, distance
+                end
+            end
+        end
+        return best, bestDistance
+    end
+
+    function Farm.FindNearestEnemy(patterns, maxDistance)
+        local origin = Hub.Player.GetPosition()
+        if not origin then return nil, nil end
+        local folder = Utils.GetWorkspaceFolder("Enemies")
+        local entries = collectEntries(folder, patterns)
+        return nearestEntry(entries, origin, maxDistance or Config.Combat.TargetSearchRadius)
+    end
+
+    function Farm.FindNearestSeaBeast(maxDistance)
+        local origin = Hub.Player.GetPosition()
+        if not origin then return nil, nil end
+        local folder = Utils.GetWorkspaceFolder("SeaBeasts")
+        local entries = collectEntries(folder, nil)
+        for index = 1, #entries do entries[index].IsSeaBeast = true end
+        return nearestEntry(entries, origin, maxDistance or Config.Farm.KillRadius)
+    end
+
+    function Farm.FindNearestChest(patterns, maxDistance)
+        local origin = Hub.Player.GetPosition()
+        if not origin then return nil, nil end
+        local folder = Utils.GetWorkspaceFolder("Map")
+        if not folder then return nil, nil end
+        local wanted = patterns or Config.Fragment.ChestNames
+        local bestPart, bestDistance = nil, nil
+        local okDesc, descendants = pcall(function() return folder:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil, nil end
+        local limit = #descendants
+        if limit > 4000 then limit = 4000 end
+        for index = 1, limit do
+            local instance = descendants[index]
+            if Utils.IsA(instance, "BasePart") and nameMatches(instance.Name, wanted) then
+                local okPos, position = pcall(function() return instance.Position end)
+                if okPos then
+                    local distance = (position - origin).Magnitude
+                    if (maxDistance == nil or distance <= maxDistance) and (bestDistance == nil or distance < bestDistance) then
+                        bestPart, bestDistance = instance, distance
+                    end
+                end
+            end
+        end
+        return bestPart, bestDistance
+    end
+
+    -- KillMobs(patterns, count, options) -> killed, info
+    function Farm.KillMobs(patterns, count, options)
+        local opts = options or {}
+        local targetCount = tonumber(count) or 1
+        local timeout = tonumber(opts.Timeout) or tonumber(Config.Farm.QuestKillTimeout) or 240
+        local deadline = os.clock() + timeout
+        local killed = 0
+        local token = opts.Token
+        Farm.Active = true
+        while killed < targetCount and os.clock() < deadline do
+            if token and token.Cancelled == true then break end
+            if Hub.Survival and Hub.Survival.IsHidden() then
+                task.wait(0.2)
+            else
+                local entry = Farm.FindNearestEnemy(patterns, opts.Radius or Config.Farm.KillRadius)
+                if not entry then
+                    task.wait(tonumber(Config.Farm.ScanInterval) or 0.35)
+                else
+                    local okKill, reason = Hub.Combat.Attack(entry, {
+                        Timeout = 30,
+                        Token = token,
+                        IsCancelled = opts.IsCancelled,
+                    })
+                    if okKill then
+                        killed = killed + 1
+                        Farm.Kills = Farm.Kills + 1
+                    elseif reason ~= "cancelled" then
+                        task.wait(0.15)
+                    end
+                end
+            end
+        end
+        Farm.Active = false
+        return killed, { Killed = killed, Requested = targetCount, Elapsed = timeout - math.max(0, deadline - os.clock()) }
+    end
+
+    function Farm.KillBoss(patterns, options)
+        local opts = options or {}
+        local timeout = tonumber(opts.Timeout) or tonumber(Config.Farm.BossKillTimeout) or 180
+        local killed, info = Farm.KillMobs(patterns, 1, {
+            Timeout = timeout,
+            Radius = opts.Radius or 2000,
+            Token = opts.Token,
+            IsCancelled = opts.IsCancelled,
+        })
+        if killed > 0 then Farm.BossKills = Farm.BossKills + 1 end
+        return killed > 0, info
+    end
+
+    function Farm.KillSeaBeast(options)
+        local opts = options or {}
+        local deadline = os.clock() + (tonumber(opts.Timeout) or 240)
+        local token = opts.Token
+        while os.clock() < deadline do
+            if token and token.Cancelled == true then return false, "cancelled" end
+            if Hub.Survival and Hub.Survival.IsHidden() then
+                task.wait(0.25)
+            else
+                local entry = Farm.FindNearestSeaBeast(opts.Radius or Config.Farm.KillRadius)
+                if not entry then
+                    task.wait(0.4)
+                else
+                    local okKill = Hub.Combat.Attack(entry, { Timeout = 40, Token = token, SeaBeast = true })
+                    if okKill then return true, "killed" end
+                end
+            end
+        end
+        return false, "timeout"
+    end
+
+    -- Cham hoa truc tiep: workspace.Flower1, workspace.Flower2.
+    function Farm.TouchFlower(flowerName)
+        local root = Hub.Player.GetRoot()
+        if not root then return false, "no_root" end
+        local flower = Utils.FindChild(Hub.Services.Workspace, flowerName, false)
+        if not flower or not Utils.IsA(flower, "BasePart") then return false, "flower_missing" end
+        local okTouch, err = Compat.Touch(root, flower, 0.05)
+        if not okTouch then return false, tostring(err) end
+        Farm.FlowersCollected = Farm.FlowersCollected + 1
+        return true, nil
+    end
+
+    function Farm.CollectFlowers(flowerNames, targetCount, options)
+        local opts = options or {}
+        local names = flowerNames or Config.V2.FlowerParts
+        local wanted = tonumber(targetCount) or #names
+        local collected = 0
+        local deadline = os.clock() + (tonumber(opts.Timeout) or 60)
+        while collected < wanted and os.clock() < deadline do
+            local touchedAny = false
+            for index = 1, #names do
+                local ok = Farm.TouchFlower(names[index])
+                if ok then
+                    collected = collected + 1
+                    touchedAny = true
+                end
+            end
+            if not touchedAny then break end
+            task.wait(0.1)
+        end
+        return collected
+    end
+
+    function Farm.CollectChests(patterns, targetCount, options)
+        local opts = options or {}
+        local wanted = tonumber(targetCount) or 1
+        local collected = 0
+        local deadline = os.clock() + (tonumber(opts.Timeout) or 240)
+        while collected < wanted and os.clock() < deadline do
+            if Hub.Survival and Hub.Survival.IsHidden() then
+                task.wait(0.2)
+            else
+                local chest = Farm.FindNearestChest(patterns, opts.Radius or 900)
+                local root = Hub.Player.GetRoot()
+                if not chest or not root then
+                    task.wait(0.4)
+                else
+                    local okPos, chestPos = pcall(function() return chest.Position end)
+                    if okPos then
+                        local okGo = Hub.Movement.TweenTo(CFrame.new(chestPos), { Timeout = 15, ArriveDistance = 5 })
+                        if okGo then
+                            local okTouch = Compat.Touch(root, chest, 0.05)
+                            if okTouch then
+                                collected = collected + 1
+                                Farm.ChestsCollected = Farm.ChestsCollected + 1
+                            end
+                        end
+                    end
+                    task.wait(0.1)
+                end
+            end
+        end
+        return collected
+    end
+
+    function Farm.Init()
+        Farm.Active = false
+        return true
+    end
+
+    function Farm.Update(_)
+    end
+
+    function Farm.Destroy()
+        Farm.Active = false
+    end
+end
+
+
+-- ============================================================================
+-- RACE V2 / V3: moi toc co du 4 pha CheckProgress / PrepareRequirements /
+-- ExecuteStep / VerifyAndRecover. NPC chi qua CommF_:InvokeServer.
+-- ============================================================================
+do
+    local RaceV2V3 = {
+        ActiveRace = nil,
+        ActivePhase = "idle",
+        Runs = 0,
+        LastResult = nil,
+        RaceHandlers = {},
+        V2Stage = "start",
+        Kills = 0,
+        Chests = 0,
+    }
+    Hub.RaceV2V3 = RaceV2V3
+    Hub.Modules.RaceV2V3 = RaceV2V3
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("RaceV2V3", message) end
+    end
+
+    local function setPhase(raceName, phase)
+        RaceV2V3.ActiveRace = raceName
+        RaceV2V3.ActivePhase = phase
+    end
+
+    local function cancelled(token)
+        if token and token.Cancelled == true then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        return false
+    end
+
+    local function travelTo(cframe, token, timeout)
+        if typeof(cframe) ~= "CFrame" then return false, "bad_cframe" end
+        return Hub.Movement.TweenTo(cframe, {
+            Speed = Config.Safety.TweenSpeedMax,
+            Timeout = timeout or 30,
+            ArriveDistance = 6,
+            IsCancelled = function() return cancelled(token) end,
+        })
+    end
+
+    local function invoke(args)
+        if type(args) ~= "table" then return false, "bad_command" end
+        local ok, result = Utils.CommF(unpack(args, 1, #args))
+        if not ok then log("Warn", "CommF error " .. tostring(result)) end
+        return ok, result
+    end
+
+    -- ---------------------------------------------------------------- V2 ----
+    function RaceV2V3.CheckV2Live()
+        local ok, result = Utils.InvokeCommand("CheckV2")
+        if not ok then return nil end
+        return result == Config.Commands.CheckV2.Expect, result
+    end
+
+    function RaceV2V3.GetCurrentRace()
+        local display = Utils.GetRaceDisplay()
+        if display then
+            local known = Config.PlayerData.DisplayRaces
+            for index = 1, #known do
+                if known[index] == display then return display end
+            end
+        end
+        return Config.Races.Selected
+    end
+
+    function RaceV2V3.RunV2(token)
+        local done = RaceV2V3.CheckV2Live()
+        if done then return true, "already_v2" end
+        local placeState = Hub.Player.EnsurePlace(Config.V2.Sea)
+        if placeState ~= "here" then return false, placeState end
+
+        local alchemistCFrame = Config.Locations.Sea2 and Config.Locations.Sea2.Alchemist
+        local okGo, goErr = travelTo(alchemistCFrame, token, 40)
+        if not okGo and goErr ~= "cancelled" then
+            log("Warn", "V2 travel alchemist failed " .. tostring(goErr))
+        end
+        if cancelled(token) then return false, "cancelled" end
+
+        local okTalk, talkResult = invoke(Config.V2.AlchemistTalk)
+        if not okTalk then return false, "alchemist_unreachable" end
+        if talkResult == Config.Commands.CheckV2.Expect then return true, "v2_done" end
+        task.wait(tonumber(Config.V2.TalkCooldown) or 2)
+
+        -- Hoa V2: workspace.Flower1 + workspace.Flower2 (cham truc tiep).
+        local touched = Hub.Farm.CollectFlowers(Config.V2.FlowerParts, #Config.V2.FlowerParts, { Timeout = 60 })
+        log("Info", "V2 flowers touched=" .. tostring(touched))
+        if cancelled(token) then return false, "cancelled" end
+
+        RaceV2V3.V2Stage = "flowers_done"
+        local liveNow = RaceV2V3.CheckV2Live()
+        if liveNow then return true, "v2_done_after_flowers" end
+
+        -- Hoa vang: diem roi tu mob khi ha 160 mob (Config.V2.YellowFlowerKills).
+        local killTarget = tonumber(Config.V2.YellowFlowerKills) or 160
+        local kills = Hub.Farm.KillMobs(nil, killTarget, {
+            Timeout = tonumber(Config.V2.KillTimeout) or 240,
+            Token = token,
+        })
+        RaceV2V3.Kills = RaceV2V3.Kills + (tonumber(kills) or 0)
+        log("Info", "V2 yellow-flower kills=" .. tostring(kills))
+        if cancelled(token) then return false, "cancelled" end
+
+        travelTo(alchemistCFrame, token, 40)
+        local okTalk2, talkResult2 = invoke(Config.V2.AlchemistTalk)
+        if okTalk2 and talkResult2 == Config.Commands.CheckV2.Expect then
+            RaceV2V3.V2Stage = "done"
+            return true, "v2_done"
+        end
+        local liveAfter = RaceV2V3.CheckV2Live()
+        if liveAfter then RaceV2V3.V2Stage = "done"; return true, "v2_done" end
+        return false, "v2_pending"
+    end
+
+    -- ---------------------------------------------------------------- V3 ----
+    local function checkV3Live()
+        local ok, result = Utils.InvokeCommand("CheckV3")
+        if not ok then return nil end
+        return result == Config.Commands.CheckV3.Expect
+    end
+
+    local function attackPlayerTargets(requiredKills, timeout, token, filterRace)
+        local deadline = os.clock() + timeout
+        local kills = 0
+        local players = Hub.Services.Players
+        local localPlayer = Utils.GetLocalPlayer()
+        while kills < requiredKills and os.clock() < deadline do
+            if cancelled(token) then return kills, "cancelled" end
+            if not players or not localPlayer then return kills, "players_missing" end
+            local okList, list = pcall(function() return players:GetPlayers() end)
+            if not okList or type(list) ~= "table" then return kills, "players_unavailable" end
+            local best, bestDistance = nil, nil
+            local origin = Hub.Player.GetPosition()
+            if origin then
+                for index = 1, #list do
+                    local other = list[index]
+                    if other ~= localPlayer then
+                        local okChar, character = pcall(function() return other.Character end)
+                        if okChar and character then
+                            local head = Utils.FindChild(character, "Head", false)
+                            local humanoid = Utils.FindChild(character, "Humanoid", false)
+                            local root = Utils.FindChild(character, "HumanoidRootPart", false)
+                            local okHp, hp = pcall(function() return humanoid and humanoid.Health or 0 end)
+                            if head and humanoid and root and (tonumber(hp) or 0) > 0 then
+                                local allowed = true
+                                if filterRace ~= nil then
+                                    -- Chi doc du lieu race cua nguoi khac qua thu muc Data cua ho neu co.
+                                    local dataFolder = Utils.FindChild(other, Config.PlayerData.Root, false)
+                                    local raceValue = dataFolder and Utils.ReadValueObject(Utils.FindChild(dataFolder, Config.PlayerData.Race, false)) or nil
+                                    if raceValue == "Mink" then raceValue = "Rabbit" end
+                                    allowed = raceValue == filterRace
+                                end
+                                if allowed then
+                                    local okPos, pos = pcall(function() return root.Position end)
+                                    if okPos then
+                                        local distance = (pos - origin).Magnitude
+                                        if distance <= 260 and (bestDistance == nil or distance < bestDistance) then
+                                            best, bestDistance = { Root = root, Humanoid = humanoid, Name = other.Name }, distance
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if not best then
+                task.wait(0.5)
+            else
+                local okKill = Hub.Combat.Attack(best, { Timeout = 20, Token = token })
+                if okKill then kills = kills + 1 end
+            end
+        end
+        return kills, kills >= requiredKills and "done" or "timeout"
+    end
+
+    local function bossKillLoop(names, timeout, token)
+        local deadline = os.clock() + timeout
+        local remaining = {}
+        for index = 1, #names do remaining[names[index]] = true end
+        while os.clock() < deadline do
+            if cancelled(token) then return false, "cancelled" end
+            local anyLeft = false
+            for bossName in pairs(remaining) do
+                anyLeft = true
+                local entry = Hub.Farm.FindNearestEnemy({ bossName }, 4000)
+                if entry then
+                    local okKill = Hub.Combat.Attack(entry, { Timeout = 45, Token = token })
+                    if okKill then remaining[bossName] = nil end
+                end
+                if cancelled(token) then return false, "cancelled" end
+            end
+            if not anyLeft then return true, "all_bosses_down" end
+            task.wait(0.6)
+        end
+        return false, "boss_timeout"
+    end
+
+    local RaceHandlers = RaceV2V3.RaceHandlers
+
+    local function makeHandler(raceName, definitions)
+        local handler = { Name = raceName }
+        function handler.CheckProgress(ctx)
+            local live = checkV3Live()
+            if live then return { Done = true, Source = "live" } end
+            return { Done = false, Source = "pending" }
+        end
+        function handler.PrepareRequirements(ctx)
+            local sea = Config.V3.Sea
+            local placeState = Hub.Player.EnsurePlace(sea)
+            if placeState ~= "here" then return false, placeState end
+            if ctx.Race == "Human" then
+                local okTalk = invoke(Config.V3.TortTalk)
+                if not okTalk then log("Warn", "Tort talk failed, tiep tuc danh boss neu co") end
+            elseif ctx.Race == "Rabbit" or ctx.Race == "Shark" or ctx.Race == "Angel" then
+                invoke(Config.V3.TortTalk)
+            elseif ctx.Race == "Ghoul" then
+                invoke(Config.V3.GhoulTalk)
+            elseif ctx.Race == "Cyborg" then
+                invoke(Config.V3.CyborgTalk)
+            end
+            task.wait(0.6)
+            return true, nil
+        end
+        function handler.ExecuteStep(ctx)
+            return definitions.Execute(ctx)
+        end
+        function handler.VerifyAndRecover(ctx)
+            local live = checkV3Live()
+            if live then return true, "v3_done_live" end
+            -- Khong bao gio reset V2Stage ve "start" o day.
+            local talkOk, talkResult = invoke(Config.V3.TurnInCommand)
+            if talkOk then
+                local liveAfter = checkV3Live()
+                if liveAfter then return true, "v3_done_after_turnin" end
+                return false, "v3_turnin_unconfirmed:" .. tostring(talkResult)
+            end
+            return false, "v3_check_failed"
+        end
+        RaceHandlers[raceName] = handler
+    end
+
+    makeHandler("Human", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Human
+            setPhase("Human", "kill_bosses")
+            local okBoss, bossReason = bossKillLoop(def.Names, tonumber(def.Timeout) or 240, ctx.Token)
+            if not okBoss then return false, tostring(bossReason) end
+            return true, "bosses_down"
+        end,
+    })
+
+    makeHandler("Rabbit", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Rabbit
+            setPhase("Rabbit", "collect_chests")
+            local needed = tonumber(def.Count) or 30
+            local collected = Hub.Farm.CollectChests(def.ChestNames, needed, {
+                Timeout = tonumber(def.Timeout) or 480,
+                Radius = tonumber(def.Radius) or 900,
+            })
+            RaceV2V3.Chests = RaceV2V3.Chests + (tonumber(collected) or 0)
+            if collected < needed then return false, "chests_incomplete" end
+            return true, "chests_done"
+        end,
+    })
+
+    makeHandler("Shark", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Shark
+            setPhase("Shark", "sea_beast")
+            local okBeast, beastReason = Hub.Farm.KillSeaBeast({
+                Timeout = tonumber(def.Timeout) or 480,
+                Radius = tonumber(def.Radius) or 1200,
+                Token = ctx.Token,
+            })
+            if not okBeast then return false, tostring(beastReason) end
+            return true, "sea_beast_done"
+        end,
+    })
+
+    makeHandler("Angel", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Angel
+            setPhase("Angel", "duel_players")
+            local kills, reason = attackPlayerTargets(tonumber(def.KillsRequired) or 1, tonumber(def.Timeout) or 300, ctx.Token, nil)
+            if kills < (tonumber(def.KillsRequired) or 1) then return false, tostring(reason) end
+            return true, "angel_kills_done"
+        end,
+    })
+
+    makeHandler("Cyborg", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Cyborg
+            setPhase("Cyborg", "give_fruit")
+            local okEquip, toolName = Hub.Player.EquipTool(def.FruitKeyword or "Fruit")
+            if not okEquip then return false, "fruit_missing" end
+            local okTalk = invoke(Config.V3.CyborgTalk)
+            if not okTalk then return false, "cyborg_talk_failed" end
+            task.wait(tonumber(def.Timeout) and 1 or 1)
+            return true, "fruit_given:" .. tostring(toolName)
+        end,
+    })
+
+    makeHandler("Ghoul", {
+        Execute = function(ctx)
+            local def = Config.V3.Bosses.Ghoul
+            setPhase("Ghoul", "kill_players")
+            local required = tonumber(def.KillsRequired) or 5
+            local kills, reason = attackPlayerTargets(required, tonumber(def.Timeout) or 420, ctx.Token, nil)
+            RaceV2V3.Kills = RaceV2V3.Kills + kills
+            if kills < required then return false, tostring(reason) end
+            return true, "ghoul_kills_done"
+        end,
+    })
+
+    -- Chay tron V2 -> V3 cho 1 toc. Tra ve ok, reason.
+    function RaceV2V3.RunRace(raceName, options)
+        local opts = options or {}
+        local token = opts.Token
+        local race = raceName or RaceV2V3.GetCurrentRace()
+        local handler = RaceHandlers[race]
+        if not handler then return false, "unknown_race" end
+        RaceV2V3.Runs = RaceV2V3.Runs + 1
+        setPhase(race, "v2")
+
+        local okV2, v2Reason = RaceV2V3.RunV2(token)
+        if not okV2 then
+            RaceV2V3.LastResult = { Race = race, Stage = "v2", Ok = false, Reason = v2Reason }
+            return false, "v2:" .. tostring(v2Reason)
+        end
+        if opts.OnlyV2 then
+            RaceV2V3.LastResult = { Race = race, Stage = "v2", Ok = true, Reason = "v2_done" }
+            return true, "v2_done"
+        end
+
+        local ctx = { Race = race, Token = token, Options = opts }
+        setPhase(race, "check")
+        local progress = handler.CheckProgress(ctx)
+        if progress and progress.Done then
+            RaceV2V3.LastResult = { Race = race, Stage = "v3", Ok = true, Reason = "already_v3" }
+            return true, "already_v3"
+        end
+        setPhase(race, "prepare")
+        local okPrep, prepReason = handler.PrepareRequirements(ctx)
+        if okPrep == false and prepReason == "teleporting" then
+            return false, "teleporting"
+        end
+        setPhase(race, "execute")
+        local okExec, execReason = handler.ExecuteStep(ctx)
+        if not okExec then
+            RaceV2V3.LastResult = { Race = race, Stage = "execute", Ok = false, Reason = execReason }
+            return false, tostring(execReason)
+        end
+        setPhase(race, "verify")
+        local okVerify, verifyReason = handler.VerifyAndRecover(ctx)
+        RaceV2V3.LastResult = { Race = race, Stage = "verify", Ok = okVerify == true, Reason = verifyReason }
+        if okVerify then
+            setPhase(race, "done")
+            return true, tostring(verifyReason)
+        end
+        return false, tostring(verifyReason)
+    end
+
+    function RaceV2V3.Init()
+        RaceV2V3.ActivePhase = "idle"
+        RaceV2V3.LastResult = nil
+        return true
+    end
+
+    function RaceV2V3.Update(_)
+    end
+
+    function RaceV2V3.Destroy()
+        RaceV2V3.ActivePhase = "idle"
+    end
+end
+
+
+-- ============================================================================
+-- GEAR: Mirage (moon resonance) -> Blue Gear -> Pull Lever -> V4 Trial ->
+-- Ancient Clock place gear. Khong bao gio dat co BlueGearDone khi cham that bai.
+-- ============================================================================
+do
+    local Gear = {
+        Active = false,
+        Step = "idle",
+        ResonanceAttempts = 0,
+        LeverPulls = 0,
+        ClockPlacements = 0,
+        BlueGearTouches = 0,
+        LastError = nil,
+    }
+    Hub.Gear = Gear
+    Hub.Modules.Gear = Gear
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+    local Services = Hub.Services
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("Gear", message) end
+    end
+
+    local function setStep(step)
+        Gear.Step = step
+    end
+
+    local function cancelled(token)
+        if token and token.Cancelled == true then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        return false
+    end
+
+    local function flag(name)
+        if Hub.Stats and Hub.Stats.GetFlag then return Hub.Stats.GetFlag(name) == true end
+        return false
+    end
+
+    local function setFlag(name, value)
+        if Hub.Stats and Hub.Stats.SetFlag then Hub.Stats.SetFlag(name, value == true) end
+    end
+
+    local function findInMap(names, limit)
+        local map = Utils.GetWorkspaceFolder("Map")
+        if not map then return nil end
+        local okDesc, descendants = pcall(function() return map:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil end
+        local wanted = {}
+        for index = 1, #names do wanted[string.lower(tostring(names[index]))] = true end
+        local count = #descendants
+        if count > (limit or 6000) then count = limit or 6000 end
+        for index = 1, count do
+            local instance = descendants[index]
+            local lname = string.lower(tostring(instance.Name))
+            local matched = wanted[lname] == true
+            if not matched then
+                for key in pairs(wanted) do
+                    if string.find(lname, key, 1, true) ~= nil then matched = true; break end
+                end
+            end
+            if matched and (Utils.IsA(instance, "BasePart") or Utils.IsA(instance, "Model")) then
+                return instance
+            end
+        end
+        return nil
+    end
+
+    local function isNightOrFullMoon()
+        if Utils.IsFullMoon() then return true end
+        local lighting = Services.Lighting
+        if not lighting then return false end
+        local okClock, clockTime = pcall(function() return lighting.ClockTime end)
+        if not okClock then return false end
+        local hour = tonumber(clockTime) or 12
+        return hour >= 19 or hour <= 5
+    end
+
+    function Gear.HasMirrorFractal()
+        local itemName = Config.Items.MirrorFractal
+        local found = Utils.FindItemContainer(itemName)
+        if found then return true end
+        local okInv, inventory = Utils.InvokeCommand("GetInventory")
+        if okInv and type(inventory) == "table" then
+            for index = 1, #inventory do
+                local entry = inventory[index]
+                if type(entry) == "string" and string.find(string.lower(entry), "mirror fractal", 1, true) then return true end
+                if type(entry) == "table" and string.find(string.lower(tostring(entry.Name or entry[1] or "")), "mirror fractal", 1, true) then return true end
+            end
+        end
+        return false
+    end
+
+    function Gear.HasBlueGearItem()
+        return Utils.FindItemContainer(Config.Items.BlueGear) ~= nil
+    end
+
+    -- Tim dinh Mirage cao nhat trong workspace.Map.
+    function Gear.FindMiragePeak()
+        local map = Utils.GetWorkspaceFolder("Map")
+        if not map then return nil end
+        local okDesc, descendants = pcall(function() return map:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil end
+        local peakNames = Config.Gear.MiragePeakNames
+        local bestPart, bestY = nil, nil
+        local count = #descendants
+        if count > 8000 then count = 8000 end
+        for index = 1, count do
+            local instance = descendants[index]
+            if Utils.IsA(instance, "BasePart") then
+                local lower = string.lower(tostring(instance.Name))
+                for nameIndex = 1, #peakNames do
+                    if string.find(lower, string.lower(tostring(peakNames[nameIndex])), 1, true) ~= nil then
+                        local okPos, pos = pcall(function() return instance.Position end)
+                        if okPos and (bestY == nil or pos.Y > bestY) then
+                            bestPart, bestY = instance, pos.Y
+                        end
+                        break
+                    end
+                end
+            end
+        end
+        return bestPart
+    end
+
+    -- Xoay camera nhin len trang (first person) roi nhan T.
+    function Gear.ResonateAtPeak(token)
+        local root = Hub.Player.GetRoot()
+        local camera = Services.Workspace and Services.Workspace.CurrentCamera
+        if not root or not camera then return false, "camera_or_root_missing" end
+        if not Utils.IsFullMoon() then return false, "not_full_moon" end
+
+        local originalType = nil
+        pcall(function() originalType = camera.CameraType end)
+        local okScript, scriptErr = pcall(function() camera.CameraType = Enum.CameraType.Scriptable end)
+        if not okScript then return false, "camera_scriptable_failed:" .. tostring(scriptErr) end
+
+        local function aimAtMoon()
+            local position = root.Position
+            local lookTarget = position + Vector3.new(0, 500, 0)
+            local okSet, setErr = pcall(function() camera.CFrame = CFrame.new(position + Vector3.new(0, 2, 0), lookTarget) end)
+            if not okSet then Gear.LastError = tostring(setErr) end
+            return okSet
+        end
+
+        Gear.ResonanceAttempts = Gear.ResonanceAttempts + 1
+        local holdSeconds = tonumber(Config.Gear.ResonanceHoldSeconds) or 0.15
+        local deadline = os.clock() + 6
+        local aimed = false
+        while os.clock() < deadline do
+            if cancelled(token) then break end
+            if not Utils.IsFullMoon() then break end
+            aimed = aimAtMoon() or aimed
+            task.wait(0.05)
+        end
+        local okKey = Hub.Combat.PressKey(Config.Keys.RaceAbility)
+        task.wait(holdSeconds)
+        pcall(function()
+            if originalType then camera.CameraType = originalType else camera.CameraType = Enum.CameraType.Custom end
+        end)
+        if not aimed then return false, "aim_failed" end
+        return okKey, nil
+    end
+
+    -- Thu thap Blue Gear (touch), tra ve true chi khi cham thanh cong.
+    function Gear.CollectBlueGear(token)
+        local names = Config.Gear.BlueGearNames
+        local attempts = 0
+        local maxAttempts = tonumber(Config.Gear.MaxBlueGearAttempts) or 6
+        local deadline = os.clock() + (tonumber(Config.Gear.BlueGearTimeout) or 90)
+        while attempts < maxAttempts and os.clock() < deadline do
+            if cancelled(token) then return false, "cancelled" end
+            local part = findInMap(names)
+            local root = Hub.Player.GetRoot()
+            if not part or not root then
+                task.wait(0.4)
+            else
+                local okPos, pos = pcall(function()
+                    if Utils.IsA(part, "Model") then
+                        local primary = part.PrimaryPart or part:FindFirstChildWhichIsA("BasePart")
+                        return primary and primary.Position or nil
+                    end
+                    return part.Position
+                end)
+                if not okPos or typeof(pos) ~= "Vector3" then
+                    task.wait(0.3)
+                else
+                    local okGo = Hub.Movement.TweenTo(CFrame.new(pos + Vector3.new(0, 0, 6)), {
+                        Timeout = 20,
+                        ArriveDistance = 5,
+                        IsCancelled = function() return cancelled(token) end,
+                    })
+                    if okGo then
+                        local targetPart = part
+                        if Utils.IsA(part, "Model") then
+                            targetPart = part.PrimaryPart or part:FindFirstChildWhichIsA("BasePart") or part
+                        end
+                        local okTouch = Compat.Touch(root, targetPart, 0.05)
+                        attempts = attempts + 1
+                        if okTouch then
+                            Gear.BlueGearTouches = Gear.BlueGearTouches + 1
+                            task.wait(0.2)
+                            if Gear.HasBlueGearItem() or findInMap(names) ~= part then
+                                return true, nil
+                            end
+                        end
+                    end
+                    task.wait(0.25)
+                end
+            end
+        end
+        -- Khong dat BlueGearDoneFlag o day khi cham that bai.
+        return false, "blue_gear_not_collected"
+    end
+
+    function Gear.RunMirage(token)
+        if flag("BlueGearObtained") or Gear.HasBlueGearItem() then return true, "blue_gear_owned" end
+        local placeState = Hub.Player.EnsurePlace(Config.Gear.Sea)
+        if placeState ~= "here" then return false, placeState end
+        if not isNightOrFullMoon() then return false, "not_night" end
+
+        setStep("mirage_peak")
+        local peak = Gear.FindMiragePeak()
+        if peak then
+            local okPos, pos = pcall(function() return peak.Position end)
+            if okPos then
+                Hub.Movement.TweenTo(CFrame.new(pos + Vector3.new(0, 4, 0)), {
+                    Timeout = 30,
+                    ArriveDistance = 4,
+                    IsCancelled = function() return cancelled(token) end,
+                })
+            end
+        end
+        if cancelled(token) then return false, "cancelled" end
+
+        setStep("resonance")
+        local okRes, resErr = Gear.ResonateAtPeak(token)
+        if not okRes then return false, tostring(resErr) end
+        task.wait(0.8)
+
+        setStep("collect_blue_gear")
+        local okGear, gearErr = Gear.CollectBlueGear(token)
+        if okGear then
+            setFlag("BlueGearObtained", true)
+            setStep("blue_gear_done")
+            log("Info", "Blue Gear collected")
+            return true, "blue_gear_collected"
+        end
+        Gear.LastError = tostring(gearErr)
+        log("Warn", "Blue Gear chua lay duoc: " .. tostring(gearErr))
+        return false, tostring(gearErr)
+    end
+
+    -- Keo can o Temple of Time (sau khi co Blue Gear, truoc Trial V4).
+    function Gear.PullLever(token)
+        if flag("TempleLeverPulled") then return true, "already_pulled" end
+        local placeState = Hub.Player.EnsurePlace(Config.Gear.Sea)
+        if placeState ~= "here" then return false, placeState end
+        setStep("lever")
+        local lever = findInMap(Config.Gear.LeverNames)
+        if not lever then
+            local temple = Config.Locations.Sea3 and Config.Locations.Sea3.TempleHitboxes
+            if typeof(temple) == "CFrame" then
+                Hub.Movement.TweenTo(temple, { Timeout = 25, ArriveDistance = 6, IsCancelled = function() return cancelled(token) end })
+            end
+            return false, "lever_not_found"
+        end
+        local okPos, pos = pcall(function()
+            if Utils.IsA(lever, "Model") then
+                local primary = lever.PrimaryPart or lever:FindFirstChildWhichIsA("BasePart")
+                return primary and primary.Position or nil
+            end
+            return lever.Position
+        end)
+        if okPos and typeof(pos) == "Vector3" then
+            Hub.Movement.TweenTo(CFrame.new(pos + Vector3.new(0, 0, 5)), { Timeout = 25, ArriveDistance = 5, IsCancelled = function() return cancelled(token) end })
+        end
+        local prompt = Hub.Utils.FindDescendantByName(lever, "ProximityPrompt", "ProximityPrompt")
+        if not prompt and Utils.IsA(lever, "BasePart") then
+            local okDesc, descendants = pcall(function() return lever:GetDescendants() end)
+            if okDesc then
+                for index = 1, #descendants do
+                    if Utils.IsA(descendants[index], "ProximityPrompt") then prompt = descendants[index]; break end
+                end
+            end
+        end
+        if prompt then
+            local okFire = Compat.FirePrompt(prompt)
+            if okFire then
+                Gear.LeverPulls = Gear.LeverPulls + 1
+                setFlag("TempleLeverPulled", true)
+                setStep("lever_done")
+                return true, "lever_pulled"
+            end
+        end
+        return false, "lever_prompt_missing"
+    end
+
+    -- Dat Gear vao Ancient Clock: CHI sau khi Trial V4 hoan tat.
+    function Gear.PlaceGear(token)
+        if not (Hub.Stats and Hub.Stats.GetFlag and Hub.Stats.GetFlag("TrialV4Completed")) then
+            return false, "trial_not_completed"
+        end
+        if flag("GearPlaced") then return true, "already_placed" end
+        local placeState = Hub.Player.EnsurePlace(Config.Gear.Sea)
+        if placeState ~= "here" then return false, placeState end
+        setStep("place_gear")
+        local clockPosition = Config.Locations.Sea3 and Config.Locations.Sea3.AncientClock
+        if typeof(clockPosition) == "CFrame" then
+            Hub.Movement.TweenTo(clockPosition, { Timeout = 25, ArriveDistance = 6, IsCancelled = function() return cancelled(token) end })
+        end
+        local clock = findInMap(Config.Gear.ClockNames)
+        if not clock then return false, "clock_not_found" end
+        local prompt = nil
+        local okDesc, descendants = pcall(function() return clock:GetDescendants() end)
+        if okDesc then
+            for index = 1, #descendants do
+                local descendant = descendants[index]
+                if Utils.IsA(descendant, "ProximityPrompt") then
+                    local lower = string.lower(tostring(descendant.ActionText or "") .. " " .. tostring(descendant.ObjectText or ""))
+                    for keyIndex = 1, #Config.Gear.ClockPromptKeywords do
+                        if string.find(lower, string.lower(tostring(Config.Gear.ClockPromptKeywords[keyIndex])), 1, true) then
+                            prompt = descendant
+                            break
+                        end
+                    end
+                    if prompt then break end
+                end
+            end
+        end
+        if not prompt then return false, "clock_prompt_missing" end
+        local okFire = Compat.FirePrompt(prompt)
+        if not okFire then return false, "clock_prompt_failed" end
+        Gear.ClockPlacements = Gear.ClockPlacements + 1
+        setFlag("GearPlaced", true)
+        setStep("gear_placed")
+        return true, "gear_placed"
+    end
+
+    function Gear.Init()
+        Gear.Active = false
+        Gear.Step = "idle"
+        Gear.LastError = nil
+        return true
+    end
+
+    function Gear.Update(_)
+    end
+
+    function Gear.Destroy()
+        Gear.Active = false
+    end
+end
+
+-- ============================================================================
+-- DOUGH KING: spawn qua CommF_("CakePrinceSpawner", true), diet boss de lay
+-- Mirror Fractal / Fragment. findBoss/DefeatBoss nhan entry=nil an toan.
+-- ============================================================================
+do
+    local DoughKing = {
+        BossKills = 0,
+        SpawnChecks = 0,
+        LastRemaining = nil,
+        LastFailure = nil,
+        Active = false,
+    }
+    Hub.DoughKing = DoughKing
+    Hub.Modules.DoughKing = DoughKing
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("DoughKing", message) end
+    end
+
+    local function cancelled(token)
+        if token and token.Cancelled == true then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        return false
+    end
+
+    local function readRemaining()
+        local ok, result = Utils.CommF(unpack(Config.DoughKing.SpawnCheck, 1, #Config.DoughKing.SpawnCheck))
+        if not ok then return nil end
+        if result == nil then return nil end
+        local text = tostring(result)
+        local number = tonumber(string.match(text, "%-?%d+"))
+        return number, text
+    end
+
+    function DoughKing.FindBoss()
+        local entry = Hub.Farm.FindNearestEnemy(Config.DoughKing.BossNames, 4000)
+        if entry then return entry end
+        return nil
+    end
+
+    -- Tra ve ok(boolean), reason(string). entry co the nil.
+    function DoughKing.DefeatBoss(entry, token)
+        local target = entry or DoughKing.FindBoss()
+        if not target then return false, "boss_missing" end
+        local okKill, reason = Hub.Combat.Attack(target, {
+            Timeout = tonumber(Config.DoughKing.Timeout) or 240,
+            Token = token,
+        })
+        if okKill then
+            DoughKing.BossKills = DoughKing.BossKills + 1
+            return true, "boss_defeated"
+        end
+        return false, tostring(reason)
+    end
+
+    -- Mo lai/kiem tra spawner, diet mob neu con, roi danh boss.
+    function DoughKing.EnsureDefeated(token, options)
+        local opts = options or {}
+        local placeState = Hub.Player.EnsurePlace(Config.DoughKing.Sea)
+        if placeState ~= "here" then return false, placeState end
+        local deadline = os.clock() + (tonumber(opts.Timeout) or 600)
+        local hunts = 0
+        local maxHunts = tonumber(opts.MaxHunts) or tonumber(Config.DoughKing.MaxHunts) or 3
+        while hunts < maxHunts and os.clock() < deadline do
+            if cancelled(token) then return false, "cancelled" end
+            hunts = hunts + 1
+            DoughKing.SpawnChecks = DoughKing.SpawnChecks + 1
+            local remaining, raw = readRemaining()
+            DoughKing.LastRemaining = raw
+            if remaining and remaining > 0 then
+                local kills = Hub.Farm.KillMobs(Config.DoughKing.SpawnerMobNames, remaining, {
+                    Timeout = tonumber(opts.RoundTimeout) or tonumber(Config.DoughKing.RoundTimeout) or 60,
+                    Token = token,
+                    Radius = 900,
+                })
+                log("Info", "spawner remaining=" .. tostring(remaining) .. " killed=" .. tostring(kills))
+                remaining = readRemaining()
+                DoughKing.LastRemaining = remaining
+            end
+            local boss = DoughKing.FindBoss()
+            if boss then
+                local okBoss, bossReason = DoughKing.DefeatBoss(boss, token)
+                if okBoss then
+                    if Hub.Stats and Hub.Stats.SetFlag then Hub.Stats.SetFlag("DoughKingDefeated", true) end
+                    return true, "dough_king_defeated"
+                end
+                DoughKing.LastFailure = bossReason
+            else
+                DoughKing.LastFailure = "boss_not_found"
+            end
+            task.wait(1.0)
+        end
+        return false, tostring(DoughKing.LastFailure or "timeout")
+    end
+
+    function DoughKing.Init()
+        DoughKing.Active = false
+        DoughKing.LastFailure = nil
+        return true
+    end
+
+    function DoughKing.Update(_)
+    end
+
+    function DoughKing.Destroy()
+        DoughKing.Active = false
+    end
+end
+
+
+-- ============================================================================
+-- FRAGMENT: cay Fragment (diem tim, ruong, mob) va fallback Dough King.
+-- ============================================================================
+do
+    local Fragment = {
+        Rounds = 0,
+        PointsTouched = 0,
+        LastMeasured = 0,
+        LastFailure = nil,
+        DoughKingHunts = 0,
+    }
+    Hub.Fragment = Fragment
+    Hub.Modules.Fragment = Fragment
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("Fragment", message) end
+    end
+
+    local function cancelled(token)
+        if token and token.Cancelled == true then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        return false
+    end
+
+    function Fragment.GetFragments()
+        return tonumber(Utils.GetFragments()) or 0
+    end
+
+    function Fragment.FindPoint()
+        local map = Utils.GetWorkspaceFolder("Map")
+        if not map then return nil end
+        local origin = Hub.Player.GetPosition()
+        if not origin then return nil end
+        local okDesc, descendants = pcall(function() return map:GetDescendants() end)
+        if not okDesc or type(descendants) ~= "table" then return nil end
+        local names = Config.Fragment.PointNames
+        local best, bestDistance = nil, nil
+        local count = #descendants
+        if count > 6000 then count = 6000 end
+        for index = 1, count do
+            local instance = descendants[index]
+            if Utils.IsA(instance, "BasePart") then
+                local lower = string.lower(tostring(instance.Name))
+                for nameIndex = 1, #names do
+                    if string.find(lower, string.lower(tostring(names[nameIndex])), 1, true) ~= nil then
+                        local okPos, pos = pcall(function() return instance.Position end)
+                        if okPos then
+                            local distance = (pos - origin).Magnitude
+                            if bestDistance == nil or distance < bestDistance then
+                                best, bestDistance = instance, distance
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+        end
+        return best, bestDistance
+    end
+
+    function Fragment.CollectPoints(maxCount, timeout, token)
+        local deadline = os.clock() + (timeout or 45)
+        local collected = 0
+        local maxPoints = maxCount or 20
+        while collected < maxPoints and os.clock() < deadline do
+            if cancelled(token) then break end
+            local point = Fragment.FindPoint()
+            local root = Hub.Player.GetRoot()
+            if not point or not root then
+                task.wait(tonumber(Config.Fragment.ScanInterval) or 0.4)
+            else
+                local okPos, pos = pcall(function() return point.Position end)
+                if okPos then
+                    Hub.Movement.TweenTo(CFrame.new(pos + Vector3.new(0, 0, 4)), {
+                        Timeout = 15,
+                        ArriveDistance = 5,
+                        IsCancelled = function() return cancelled(token) end,
+                    })
+                    local okTouch = Compat.Touch(root, point, tonumber(Config.Fragment.TouchHold) or 0.05)
+                    if okTouch then
+                        collected = collected + 1
+                        Fragment.PointsTouched = Fragment.PointsTouched + 1
+                    end
+                end
+                task.wait(0.1)
+            end
+        end
+        return collected
+    end
+
+    -- EnsureFragments(target, options) -> ok, info
+    function Fragment.EnsureFragments(target, options)
+        local opts = options or {}
+        local wanted = tonumber(target) or tonumber(Config.Fragment.TargetDefault) or 20000
+        local token = opts.Token
+        local deadline = os.clock() + (tonumber(opts.Timeout) or 900)
+        Fragment.LastFailure = nil
+
+        while os.clock() < deadline do
+            if cancelled(token) then return false, { Reason = "cancelled", Fragments = Fragment.GetFragments() } end
+            local current = Fragment.GetFragments()
+            Fragment.LastMeasured = current
+            if current >= wanted then
+                return true, { Reason = "enough", Fragments = current, Target = wanted }
+            end
+            Fragment.Rounds = Fragment.Rounds + 1
+
+            local points = Fragment.CollectPoints(20, 45, token)
+            local afterPoints = Fragment.GetFragments()
+            Fragment.LastMeasured = afterPoints
+            if afterPoints >= wanted then
+                return true, { Reason = "enough_points", Fragments = afterPoints, Target = wanted }
+            end
+
+            local chests = 0
+            if not cancelled(token) then
+                chests = Hub.Farm.CollectChests(Config.Fragment.ChestNames, 5, { Timeout = 60 })
+            end
+            if Fragment.GetFragments() >= wanted then
+                return true, { Reason = "enough_chests", Fragments = Fragment.GetFragments(), Target = wanted }
+            end
+
+            if not cancelled(token) then
+                Hub.Farm.KillMobs(nil, tonumber(Config.Fragment.RoundMobKills) or 40, {
+                    Timeout = 90,
+                    Token = token,
+                })
+            end
+            local afterMobs = Fragment.GetFragments()
+            Fragment.LastMeasured = afterMobs
+            if afterMobs >= wanted then
+                return true, { Reason = "enough_mobs", Fragments = afterMobs, Target = wanted }
+            end
+
+            if Config.Fragment.UseDoughKingFallback and afterMobs < (tonumber(Config.Fragment.DoughKingBelow) or 500) and Hub.DoughKing then
+                if not cancelled(token) then
+                    Fragment.DoughKingHunts = Fragment.DoughKingHunts + 1
+                    local okBoss, bossReason = Hub.DoughKing.EnsureDefeated(token, { Timeout = 300 })
+                    if not okBoss then Fragment.LastFailure = "dough_king:" .. tostring(bossReason) end
+                end
+            end
+            if points == 0 and chests == 0 then
+                task.wait(tonumber(Config.Fragment.RecheckDelay) or 0.6)
+            end
+        end
+        Fragment.LastFailure = Fragment.LastFailure or "timeout"
+        return false, { Reason = Fragment.LastFailure, Fragments = Fragment.GetFragments(), Target = wanted }
+    end
+
+    function Fragment.Init()
+        Fragment.LastFailure = nil
+        return true
+    end
+
+    function Fragment.Update(_)
+    end
+
+    function Fragment.Destroy()
+    end
+end
+
+-- ============================================================================
+-- MOON HUNTER: doc MoonTextureId cua Sky; trăng tron -> khoa server.
+-- ============================================================================
+do
+    local MoonHunter = {
+        FullMoon = false,
+        Locked = false,
+        LastCheckAt = -1000,
+        FullMoonSince = nil,
+        Checks = 0,
+        Transitions = 0,
+    }
+    Hub.MoonHunter = MoonHunter
+    Hub.Modules.MoonHunter = MoonHunter
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+
+    function MoonHunter.IsFullMoon()
+        return MoonHunter.FullMoon == true
+    end
+
+    function MoonHunter.IsLocked()
+        return MoonHunter.Locked == true
+    end
+
+    function MoonHunter.Poll()
+        MoonHunter.Checks = MoonHunter.Checks + 1
+        local fullMoon = Utils.IsFullMoon()
+        if fullMoon ~= MoonHunter.FullMoon then
+            MoonHunter.Transitions = MoonHunter.Transitions + 1
+            if fullMoon then
+                MoonHunter.FullMoonSince = os.clock()
+                Logger.Info("MoonHunter", "FULL MOON - khoa server")
+            elseif MoonHunter.FullMoon then
+                MoonHunter.FullMoonSince = nil
+                Logger.Info("MoonHunter", "trang het tron - mo khoa server")
+            end
+        end
+        MoonHunter.FullMoon = fullMoon
+        MoonHunter.Locked = fullMoon and Config.MoonHunter.LockWhileFullMoon == true
+        Hub.Runtime.FullMoon = fullMoon
+        return fullMoon
+    end
+
+    function MoonHunter.Update(_)
+        if not Config.MoonHunter.Enabled then return end
+        local now = os.clock()
+        if now - MoonHunter.LastCheckAt < (tonumber(Config.MoonHunter.PollInterval) or 1) then return end
+        MoonHunter.LastCheckAt = now
+        MoonHunter.Poll()
+    end
+
+    function MoonHunter.Init()
+        MoonHunter.FullMoon = false
+        MoonHunter.Locked = false
+        MoonHunter.LastCheckAt = -1000
+        MoonHunter.Poll()
+        return true
+    end
+
+    function MoonHunter.Destroy()
+        MoonHunter.Locked = false
+    end
+end
+
+-- ============================================================================
+-- SERVER HOP: games.roblox.com server list + TeleportToPlaceInstance/Teleport.
+-- ============================================================================
+do
+    local ServerHop = {
+        SuccessfulHops = 0,
+        HopAttempts = 0,
+        ExcludedCount = 0,
+        Busy = false,
+        LastHopReason = nil,
+        LastError = nil,
+        Excluded = {},
+        LastHopAt = -1000,
+    }
+    Hub.ServerHop = ServerHop
+    Hub.Modules.ServerHop = ServerHop
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+    local Services = Hub.Services
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("ServerHop", message) end
+    end
+
+    local function excludedFilePath()
+        return tostring(Config.Files.RootFolder) .. "_" .. tostring(Config.Files.ExcludedJobsFile)
+    end
+
+    function ServerHop.LoadExcluded()
+        local content = Compat.ReadFile(excludedFilePath())
+        if type(content) ~= "string" or content == "" then return end
+        local httpService = Services.HttpService
+        if not httpService then return end
+        local okDecode, decoded = pcall(function() return httpService:JSONDecode(content) end)
+        if okDecode and type(decoded) == "table" then
+            ServerHop.Excluded = decoded
+        end
+    end
+
+    function ServerHop.SaveExcluded()
+        local httpService = Services.HttpService
+        if not httpService then return end
+        local okEncode, encoded = pcall(function() return httpService:JSONEncode(ServerHop.Excluded) end)
+        if okEncode then Compat.WriteFile(excludedFilePath(), encoded) end
+    end
+
+    local function pruneExcluded()
+        local now = os.time()
+        local ttl = tonumber(Config.ServerHop.ExcludeTtlSeconds) or 1800
+        local count = 0
+        for jobId, seenAt in pairs(ServerHop.Excluded) do
+            if type(seenAt) == "number" and now - seenAt > ttl then
+                ServerHop.Excluded[jobId] = nil
+            else
+                count = count + 1
+            end
+        end
+        ServerHop.ExcludedCount = count
+    end
+
+    local function addExcluded(jobId)
+        if type(jobId) ~= "string" then return end
+        ServerHop.Excluded[jobId] = os.time()
+        pruneExcluded()
+        local keys = {}
+        for jobIdKey in pairs(ServerHop.Excluded) do keys[#keys + 1] = jobIdKey end
+        local maxExcluded = tonumber(Config.ServerHop.MaxExcluded) or 200
+        while #keys > maxExcluded do
+            local oldestKey = table.remove(keys, 1)
+            ServerHop.Excluded[oldestKey] = nil
+        end
+        ServerHop.SaveExcluded()
+    end
+
+    local function httpGetJson(url)
+        local rawRequest = Compat.Raw.Request
+        if not rawRequest then return nil, "http_unavailable" end
+        local retries = tonumber(Config.ServerHop.RetryCount) or 3
+        local baseDelay = tonumber(Config.ServerHop.RetryBaseDelay) or 1
+        local maxDelay = tonumber(Config.ServerHop.RetryMaxDelay) or 8
+        local lastErr = "http_failed"
+        for attempt = 1, retries do
+            local ok, response = pcall(rawRequest, {
+                Url = url,
+                Method = "GET",
+                Headers = { ["User-Agent"] = "AetherRaceV4Hub/5.0" },
+            })
+            if ok and type(response) == "table" then
+                local status = tonumber(response.StatusCode) or 0
+                if status == 429 then
+                    lastErr = "http_429"
+                elseif status >= 200 and status < 300 and type(response.Body) == "string" then
+                    local httpService = Services.HttpService
+                    if httpService then
+                        local okDecode, decoded = pcall(function() return httpService:JSONDecode(response.Body) end)
+                        if okDecode and type(decoded) == "table" then return decoded, nil end
+                    end
+                    lastErr = "json_decode_failed"
+                else
+                    lastErr = "http_" .. tostring(status)
+                end
+            else
+                lastErr = "request_error"
+            end
+            if attempt < retries then
+                local delay = math.min(maxDelay, baseDelay * (2 ^ (attempt - 1)))
+                task.wait(delay)
+            end
+        end
+        return nil, lastErr
+    end
+
+    function ServerHop.FetchServers()
+        local url = string.format(Config.ServerHop.ServersUrl, game.PlaceId, tonumber(Config.ServerHop.PageLimit) or 100)
+        local data, err = httpGetJson(url)
+        if not data then return nil, err end
+        local list = data.data
+        if type(list) ~= "table" then return nil, "no_server_list" end
+        local minPlayers = tonumber(Config.ServerHop.MinPlayers) or 0
+        local maxPlayers = tonumber(Config.ServerHop.MaxPlayers) or 12
+        local candidates = {}
+        for index = 1, #list do
+            local server = list[index]
+            if type(server) == "table" and type(server.id) == "string" then
+                local playing = tonumber(server.playing) or 0
+                local capacity = tonumber(server.maxPlayers) or 0
+                local excluded = ServerHop.Excluded[server.id] ~= nil
+                local currentJob = game.JobId ~= nil and server.id == game.JobId
+                if not excluded and not currentJob and playing >= minPlayers and playing <= maxPlayers and (capacity == 0 or playing < capacity) then
+                    candidates[#candidates + 1] = server
+                end
+            end
+        end
+        return candidates, nil
+    end
+
+    -- HopToServer(jobId, placeId) -> ok, err. Uu tien TeleportToPlaceInstance.
+    function ServerHop.HopToServer(jobId, placeId)
+        local teleportService = Services.TeleportService or Compat.Raw.TeleportService
+        local localPlayer = Utils.GetLocalPlayer()
+        if not teleportService or not localPlayer then return false, "teleport_unavailable" end
+        local targetPlace = placeId or game.PlaceId
+        local okInstance, instanceErr = pcall(function()
+            teleportService:TeleportToPlaceInstance(targetPlace, jobId, localPlayer)
+        end)
+        if okInstance then return true, nil end
+        local okTeleport, teleportErr = pcall(function()
+            teleportService:Teleport(targetPlace, localPlayer)
+        end)
+        if okTeleport then return true, nil end
+        return false, tostring(instanceErr) .. "|" .. tostring(teleportErr)
+    end
+
+    -- HopNext(reason) -> ok, err
+    function ServerHop.HopNext(reason)
+        if not Config.ServerHop.Enabled then return false, "server_hop_disabled" end
+        if ServerHop.Busy then return false, "busy" end
+        local now = os.clock()
+        if now - (ServerHop.LastHopAt or -1000) < (tonumber(Config.ServerHop.MinHopInterval) or 3) then return false, "cooldown" end
+        ServerHop.Busy = true
+        ServerHop.HopAttempts = ServerHop.HopAttempts + 1
+        pruneExcluded()
+        local candidates, fetchErr = ServerHop.FetchServers()
+        if not candidates then
+            ServerHop.Busy = false
+            ServerHop.LastError = tostring(fetchErr)
+            log("Warn", "FetchServers failed " .. tostring(fetchErr))
+            return false, tostring(fetchErr)
+        end
+        if #candidates == 0 then
+            ServerHop.Busy = false
+            ServerHop.LastError = "no_candidates"
+            return false, "no_candidates"
+        end
+        local chosen = candidates[math.random(1, #candidates)]
+        local okHop, hopErr = ServerHop.HopToServer(chosen.id, game.PlaceId)
+        ServerHop.Busy = false
+        if not okHop then
+            ServerHop.LastError = tostring(hopErr)
+            return false, tostring(hopErr)
+        end
+        if game.JobId then addExcluded(game.JobId) end
+        addExcluded(chosen.id)
+        ServerHop.SuccessfulHops = ServerHop.SuccessfulHops + 1
+        ServerHop.LastHopReason = tostring(reason or "manual")
+        ServerHop.LastHopAt = os.clock()
+        log("Info", "hop " .. tostring(chosen.id) .. " reason=" .. tostring(reason))
+        return true, nil
+    end
+
+    function ServerHop.Init()
+        ServerHop.LoadExcluded()
+        pruneExcluded()
+        ServerHop.Busy = false
+        return true
+    end
+
+    function ServerHop.Update(_)
+        if not Config.ServerHop.Enabled then return end
+        if Hub.MoonHunter and Hub.MoonHunter.IsLocked() then return end
+        if ServerHop.SuccessfulHops >= (tonumber(Config.ServerHop.MaxHops) or 30) then return end
+    end
+
+    function ServerHop.Destroy()
+        ServerHop.SaveExcluded()
+        ServerHop.Busy = false
+    end
+end
+
+
+-- ============================================================================
+-- RACE V4 TRIAL: vao Temple of Time, kich hoat V3 tai cua, theo doi
+-- CommF_("RaceV4Progress","Check"), Hatch training, UpgradeRace.
+-- ============================================================================
+do
+    local RaceV4Trial = {
+        Active = false,
+        Phase = "idle",
+        Attempts = 0,
+        Wins = 0,
+        HatchCharges = 0,
+        Upgrades = 0,
+        LastProgress = nil,
+        LastResult = nil,
+    }
+    Hub.RaceV4Trial = RaceV4Trial
+    Hub.Modules.RaceV4Trial = RaceV4Trial
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+
+    local function log(level, message)
+        if Logger and Logger[level] then Logger[level]("RaceV4Trial", message) end
+    end
+
+    local function cancelled(token)
+        if token and token.Cancelled == true then return true end
+        if Hub.Survival and Hub.Survival.IsHidden() then return true end
+        return false
+    end
+
+    local function invoke(args)
+        if type(args) ~= "table" then return false, "bad_command" end
+        return Utils.CommF(unpack(args, 1, #args))
+    end
+
+    local function readProgress()
+        local ok, result = Utils.InvokeCommand("RaceV4Progress")
+        if not ok then return nil end
+        return result
+    end
+
+    function RaceV4Trial.GetProgress()
+        local progress = readProgress()
+        RaceV4Trial.LastProgress = progress
+        return progress
+    end
+
+    local function progressText(progress)
+        if progress == nil then return "" end
+        return string.lower(tostring(progress))
+    end
+
+    local function progressIsComplete(progress)
+        local text = progressText(progress)
+        if text == "" then return false end
+        local markers = { "complete", "done", "finished", "success", "true", "awaken" }
+        for index = 1, #markers do
+            if string.find(text, markers[index], 1, true) ~= nil then return true end
+        end
+        return progress == true
+    end
+
+    local function progressInTrial(progress)
+        local text = progressText(progress)
+        if text == "" then return false end
+        local markers = { "trial", "progress", "stage", "active", "started", "in" }
+        for index = 1, #markers do
+            if string.find(text, markers[index], 1, true) ~= nil then return true end
+        end
+        return false
+    end
+
+    function RaceV4Trial.TravelToTemple(token)
+        local placeState = Hub.Player.EnsurePlace(Config.RaceV4Trial.Sea)
+        if placeState ~= "here" then return false, placeState end
+        local target = Config.Locations.Sea3 and (Config.Locations.Sea3.TempleHitboxes or Config.Locations.Sea3.TempleOfTime)
+        if typeof(target) ~= "CFrame" then return false, "temple_location_missing" end
+        return Hub.Movement.TweenTo(target, {
+            Speed = Config.Safety.TweenSpeedMax,
+            Timeout = 45,
+            ArriveDistance = 8,
+            IsCancelled = function() return cancelled(token) end,
+        })
+    end
+
+    function RaceV4Trial.RunTrial(raceName, options)
+        local opts = options or {}
+        local token = opts.Token
+        local race = raceName or (Hub.RaceV2V3 and Hub.RaceV2V3.GetCurrentRace()) or Config.Races.Selected
+        local trialLabel = Config.RaceV4Trial.TrialNames[race] or tostring(race)
+        log("Info", "bat dau " .. tostring(trialLabel))
+        RaceV4Trial.Attempts = RaceV4Trial.Attempts + 1
+        RaceV4Trial.Active = true
+        Hub.Runtime.InTrial = true
+        RaceV4Trial.Phase = "travel"
+        local okTravel, travelErr = RaceV4Trial.TravelToTemple(token)
+        if not okTravel then
+            RaceV4Trial.Active = false
+            Hub.Runtime.InTrial = false
+            RaceV4Trial.LastResult = { Race = race, Ok = false, Reason = tostring(travelErr) }
+            return false, tostring(travelErr)
+        end
+        if cancelled(token) then
+            RaceV4Trial.Active = false
+            Hub.Runtime.InTrial = false
+            return false, "cancelled"
+        end
+
+        RaceV4Trial.Phase = "door_check"
+        local okDoor, doorResult = Utils.InvokeCommand("CheckTempleDoor")
+        if okDoor and doorResult == false then
+            log("Warn", "CheckTempleDoor tra ve false - cua chua mo")
+        end
+
+        RaceV4Trial.Phase = "enter_trial"
+        -- Kich hoat Race V3 tai cua (phim T), lap lai vai lan.
+        for attempt = 1, 3 do
+            if cancelled(token) then break end
+            Hub.Combat.PressKey(Config.RaceV4Trial.ActivationKey)
+            task.wait(tonumber(Config.RaceV4Trial.StepDelay) or 1)
+            local progress = readProgress()
+            if progressIsComplete(progress) then
+                RaceV4Trial.Wins = RaceV4Trial.Wins + 1
+                RaceV4Trial.Active = false
+                Hub.Runtime.InTrial = false
+                RaceV4Trial.Phase = "done"
+                RaceV4Trial.LastResult = { Race = race, Ok = true, Reason = "complete" }
+                if Hub.Stats and Hub.Stats.SetFlag then
+                    Hub.Stats.SetFlag("TrialV4Completed", true)
+                    Hub.Stats.SetFlag("TrialV4_" .. tostring(race), true)
+                end
+                return true, "complete"
+            end
+        end
+
+        RaceV4Trial.Phase = "in_trial"
+        local deadline = os.clock() + (tonumber(Config.RaceV4Trial.TrialTimeout) or 600)
+        local sawProgress = false
+        while os.clock() < deadline do
+            if cancelled(token) then break end
+            local progress = readProgress()
+            RaceV4Trial.LastProgress = progress
+            if progressIsComplete(progress) then
+                RaceV4Trial.Wins = RaceV4Trial.Wins + 1
+                RaceV4Trial.Active = false
+                Hub.Runtime.InTrial = false
+                RaceV4Trial.Phase = "done"
+                RaceV4Trial.LastResult = { Race = race, Ok = true, Reason = "complete" }
+                if Hub.Stats and Hub.Stats.SetFlag then
+                    Hub.Stats.SetFlag("TrialV4Completed", true)
+                    Hub.Stats.SetFlag("TrialV4_" .. tostring(race), true)
+                end
+                return true, "complete"
+            end
+            if progressInTrial(progress) then sawProgress = true end
+
+            -- Trong trial: danh mob/boss neu co trong workspace.Enemies.
+            if not (Hub.Survival and Hub.Survival.IsHidden()) then
+                local entry = Hub.Farm.FindNearestEnemy(nil, 400)
+                if entry then
+                    Hub.Combat.Attack(entry, { Timeout = 25, Token = token })
+                end
+            end
+            task.wait(tonumber(Config.RaceV4Trial.ProgressPoll) or 3)
+        end
+
+        RaceV4Trial.Active = false
+        Hub.Runtime.InTrial = false
+        RaceV4Trial.Phase = "idle"
+        local reason = sawProgress and "trial_timeout" or "trial_not_started"
+        RaceV4Trial.LastResult = { Race = race, Ok = false, Reason = reason }
+        return false, reason
+    end
+
+    -- Hatch training: diet mob trong Temple de nap nang luong, goi RF progression.
+    function RaceV4Trial.RunHatchTraining(token, options)
+        local opts = options or {}
+        local placeState = Hub.Player.EnsurePlace(Config.RaceV4Trial.Sea)
+        if placeState ~= "here" then return false, placeState end
+        RaceV4Trial.Phase = "hatch_travel"
+        RaceV4Trial.TravelToTemple(token)
+        RaceV4Trial.Phase = "hatch_charge"
+        local kills = Hub.Farm.KillMobs(Config.RaceV4Trial.MobNames, tonumber(opts.Kills) or tonumber(Config.RaceV4Trial.HatchChargeKills) or 30, {
+            Timeout = tonumber(Config.RaceV4Trial.HatchChargeTimeout) or 120,
+            Token = token,
+            Radius = tonumber(Config.RaceV4Trial.HatchMobRadius) or 220,
+        })
+        RaceV4Trial.HatchCharges = RaceV4Trial.HatchCharges + (tonumber(kills) or 0)
+
+        local rf = Utils.GetNetEndpoint("RF", Config.Net.RF.AbilityProgressionFunction)
+        local okInvoke = false
+        if rf then
+            local args = Config.RaceV4Trial.HatchFunctionArgs
+            local okCall, callErr = pcall(function() rf:InvokeServer(unpack(args, 1, #args)) end)
+            okInvoke = okCall
+            if not okCall then Logger.Warn("RaceV4Trial", "AbilityProgressionFunction failed " .. tostring(callErr)) end
+        end
+        local re = Utils.GetNetEndpoint("RE", Config.Net.RE.AbilityProgressionEvent)
+        if re then xpcall(function() re:FireServer() end, function() end) end
+
+        RaceV4Trial.Phase = "idle"
+        if (tonumber(kills) or 0) <= 0 and not okInvoke then
+            return false, "hatch_no_progress"
+        end
+        if Hub.Stats and Hub.Stats.AddCounter then Hub.Stats.AddCounter("HatchKills", kills or 0) end
+        return true, "hatch_charged:" .. tostring(kills)
+    end
+
+    -- Nang cap Race Gear: UpgradeRace Check -> UpgradeRace 1. Tra ve so lan nang.
+    function RaceV4Trial.UpgradeGear(token, options)
+        local opts = options or {}
+        local maxAttempts = tonumber(opts.MaxAttempts) or tonumber(Config.RaceV4Trial.UpgradeMaxAttempts) or 5
+        local upgrades = 0
+        for attempt = 1, maxAttempts do
+            if cancelled(token) then break end
+            local okCheck, checkResult = Utils.InvokeCommand("UpgradeRaceCheck")
+            if not okCheck then break end
+            if checkResult == false then break end
+            local okUpgrade, upgradeResult = invoke(Config.RaceV4Trial.UpgradeCommand)
+            if not okUpgrade then break end
+            if upgradeResult == false or upgradeResult == -1 then
+                -- Thieu Fragment: cay Fragment roi thu lai o vong sau.
+                if Hub.Fragment then
+                    Hub.Fragment.EnsureFragments((Hub.Stats and Hub.Stats.GetCounter and Hub.Stats.GetCounter("UpgradeFragmentTarget")) or 20000, { Token = token, Timeout = 300 })
+                end
+                break
+            end
+            upgrades = upgrades + 1
+            RaceV4Trial.Upgrades = RaceV4Trial.Upgrades + 1
+            task.wait(tonumber(Config.RaceV4Trial.StepDelay) or 1)
+        end
+        return upgrades > 0, "upgrades:" .. tostring(upgrades)
+    end
+
+    function RaceV4Trial.Init()
+        RaceV4Trial.Active = false
+        RaceV4Trial.Phase = "idle"
+        RaceV4Trial.LastResult = nil
+        return true
+    end
+
+    function RaceV4Trial.Update(_)
+    end
+
+    function RaceV4Trial.Destroy()
+        RaceV4Trial.Active = false
+        Hub.Runtime.InTrial = false
+    end
+end
+
+-- ============================================================================
+-- STATS: luu tien do JSON theo UserId, dem chi so, dat co idempotent.
+-- ============================================================================
+do
+    local Stats = {
+        Data = nil,
+        Loaded = false,
+        LastSaveAt = -1000,
+        SaveCount = 0,
+        LastError = nil,
+        Counters = { Hops = 0, BossKills = 0, FragmentsEarned = 0, Trials = 0 },
+    }
+    Hub.Stats = Stats
+    Hub.Modules.Stats = Stats
+
+    local Config = Hub.Config
+    local Utils = Hub.Utils
+    local Logger = Hub.Logger
+    local Compat = Hub.Compat
+    local Services = Hub.Services
+
+    local function filePathFor(userId, suffix)
+        return tostring(Config.Files.RootFolder) .. "_" .. tostring(suffix) .. "_" .. tostring(userId) .. ".json"
+    end
+
+    function Stats.GetProgressPath()
+        local userId = (Utils.GetLocalPlayer() and Utils.GetLocalPlayer().UserId) or 0
+        return filePathFor(userId, Config.Files.ProgressPrefix)
+    end
+
+    function Stats.GetSettingsPath()
+        return tostring(Config.Files.RootFolder) .. "_" .. tostring(Config.Files.SettingsFile)
+    end
+
+    local function defaultData()
+        local localPlayer = Utils.GetLocalPlayer()
+        return {
+            Version = 1,
+            UserId = localPlayer and localPlayer.UserId or 0,
+            Name = localPlayer and localPlayer.Name or "unknown",
+            Flags = {},
+            Counters = {},
+            Tiers = {},
+            UpdatedAt = os.time(),
+        }
+    end
+
+    function Stats.Load()
+        local service = Services.HttpService
+        if not service then return false, "http_service_missing" end
+        local content = Compat.ReadFile(Stats.GetProgressPath())
+        if type(content) == "string" and content ~= "" then
+            local okDecode, decoded = pcall(function() return service:JSONDecode(content) end)
+            if okDecode and type(decoded) == "table" then
+                Stats.Data = decoded
+                if type(Stats.Data.Flags) ~= "table" then Stats.Data.Flags = {} end
+                if type(Stats.Data.Counters) ~= "table" then Stats.Data.Counters = {} end
+                if type(Stats.Data.Tiers) ~= "table" then Stats.Data.Tiers = {} end
+                Stats.Loaded = true
+                return true, nil
+            end
+            Stats.LastError = "decode_failed"
+            Logger.Warn("Stats", "progress JSON decode failed - tao moi")
+        end
+        Stats.Data = defaultData()
+        Stats.Loaded = true
+        return true, nil
+    end
+
+    function Stats.Save(force)
+        if not Stats.Loaded or not Stats.Data then return false, "not_loaded" end
+        local now = os.clock()
+        if not force and now - Stats.LastSaveAt < (tonumber(Config.Stats.SaveEverySeconds) or 8) then
+            return false, "throttled"
+        end
+        local service = Services.HttpService
+        if not service then return false, "http_service_missing" end
+        if not Compat.Flags.Files then return false, "files_unavailable" end
+        Stats.Data.UpdatedAt = os.time()
+        local okEncode, encoded = pcall(function() return service:JSONEncode(Stats.Data) end)
+        if not okEncode then Stats.LastError = "encode_failed"; return false, Stats.LastError end
+        local okWrite, writeErr = Compat.WriteFile(Stats.GetProgressPath(), encoded)
+        if not okWrite then Stats.LastError = tostring(writeErr); return false, Stats.LastError end
+        Stats.LastSaveAt = now
+        Stats.SaveCount = Stats.SaveCount + 1
+        return true, nil
+    end
+
+    function Stats.GetFlag(name)
+        if not Stats.Data or type(name) ~= "string" then return nil end
+        return Stats.Data.Flags[name] == true
+    end
+
+    function Stats.SetFlag(name, value)
+        if not Stats.Data or type(name) ~= "string" then return false end
+        Stats.Data.Flags[name] = value == true
+        return true
+    end
+
+    function Stats.SetTier(raceName, tier)
+        if not Stats.Data or type(raceName) ~= "string" then return false end
+        Stats.Data.Tiers[raceName] = tonumber(tier) or 0
+        return true
+    end
+
+    function Stats.GetTier(raceName)
+        if not Stats.Data then return 0 end
+        return tonumber(Stats.Data.Tiers[raceName]) or 0
+    end
+
+    function Stats.AddCounter(name, delta)
+        if not Stats.Data or type(name) ~= "string" then return false end
+        local current = tonumber(Stats.Data.Counters[name]) or 0
+        Stats.Data.Counters[name] = current + (tonumber(delta) or 1)
+        if Stats.Counters[name] ~= nil then
+            Stats.Counters[name] = (tonumber(Stats.Counters[name]) or 0) + (tonumber(delta) or 1)
+        end
+        return true
+    end
+
+    function Stats.GetCounter(name)
+        if not Stats.Data then return 0 end
+        if Stats.Data.Counters[name] ~= nil then return tonumber(Stats.Data.Counters[name]) or 0 end
+        return tonumber(Stats.Counters[name]) or 0
+    end
+
+    function Stats.GetSummaryLines()
+        local lines = {}
+        local data = Stats.Data or defaultData()
+        lines[#lines + 1] = string.format("%s v%s | UserId=%s", Hub.Name, Hub.Version, tostring(data.UserId))
+        lines[#lines + 1] = string.format("Level=%s Beli=%s Fragments=%s Race=%s", tostring(Utils.GetLevel()), tostring(Utils.GetBeli()), tostring(Utils.GetFragments()), tostring(Utils.GetRaceDisplay()))
+        lines[#lines + 1] = string.format("Hops=%d BossKills=%d FragmentsEarned=%d", Stats.GetCounter("Hops"), Stats.GetCounter("BossKills"), Stats.GetCounter("FragmentsEarned"))
+        local order = Config.Races.Order
+        for index = 1, #order do
+            local race = order[index]
+            lines[#lines + 1] = string.format("%s: tier=%d V2=%s V3=%s V4=%s", race, Stats.GetTier(race), tostring(Stats.GetFlag("V2_" .. race)), tostring(Stats.GetFlag("V3_" .. race)), tostring(Stats.GetFlag("V4_" .. race)))
+        end
+        lines[#lines + 1] = string.format("Flags: BlueGear=%s Lever=%s Trial=%s DoughKing=%s", tostring(Stats.GetFlag("BlueGearObtained")), tostring(Stats.GetFlag("TempleLeverPulled")), tostring(Stats.GetFlag("TrialV4Completed")), tostring(Stats.GetFlag("DoughKingDefeated")))
+        return lines
+    end
+
+    function Stats.Init()
+        Stats.Load()
+        return true
+    end
+
+    function Stats.Update(_)
+        Stats.Save(false)
+    end
+
+    function Stats.Destroy()
+        Stats.Save(true)
+    end
+end
+
+
+-- ============================================================================
+-- UI: panel gon cho Delta Mobile, keo tha bang Touch/Mouse, khong emoji.
+-- ============================================================================
+do
+    local UI = {
+        ScreenGui = nil,
+        Panel = nil,
+        Header = nil,
+        StatusLabel = nil,
+        LogLabel = nil,
+        ToggleButton = nil,
+        MinimizeButton = nil,
+        Visible = true,
+        Minimized = false,
+        Dragging = false,
+        DragStart = nil,
+        PanelStart = nil,
+        Connections = {},
+        LastRefreshAt = -1000,
+        RefreshCount = 0,
+    }
+    Hub.UI = UI
+    Hub.Modules.UI = UI
+
+    local Config = Hub.Config
+    local Logger = Hub.Logger
+    local Services = Hub.Services
+    local Compat = Hub.Compat
+
+    local function addConnection(connection)
+        if connection then UI.Connections[#UI.Connections + 1] = connection end
+    end
+
+    local function resolveFont()
+        local ok, font = pcall(function() return Enum.Font[Config.UI.Font] end)
+        if ok and font then return font end
+        local okFallback, fallback = pcall(function() return Enum.Font.GothamMedium end)
+        if okFallback and fallback then return fallback end
+        return Enum.Font.SourceSans
+    end
+
+    local function getParentGui()
+        local okCore, coreGui = pcall(function() return Services.CoreGui end)
+        if okCore and coreGui then return coreGui end
+        local players = Services.Players
+        local localPlayer = players and players.LocalPlayer
+        local playerGui = localPlayer and localPlayer:FindFirstChild("PlayerGui")
+        return playerGui
+    end
+
+    local function newInstance(className, properties)
+        local okCreate, instance = pcall(function() return Instance.new(className) end)
+        if not okCreate or not instance then return nil end
+        if type(properties) == "table" then
+            for key, value in pairs(properties) do
+                pcall(function() instance[key] = value end)
+            end
+        end
+        return instance
+    end
+
+    local function setPanelPosition(position)
+        if not UI.Panel then return end
+        local ok, err = pcall(function() UI.Panel.Position = UDim2.new(0, position.X, 0, position.Y) end)
+        if ok then UI.LastPanelPosition = position else Logger.Debug("UI", "set position failed " .. tostring(err)) end
+    end
+
+    function UI.ToggleMinimized()
+        UI.Minimized = not UI.Minimized
+        if UI.Panel then
+            pcall(function()
+                UI.Panel.Size = UI.Minimized and UDim2.new(0, Config.UI.Width, 0, 44) or UDim2.new(0, Config.UI.Width, 0, Config.UI.Height)
+            end)
+        end
+        if UI.MinimizeButton then
+            pcall(function() UI.MinimizeButton.Text = UI.Minimized and "+" or "-" end)
+        end
+    end
+
+    function UI.ToggleVisible()
+        UI.Visible = not UI.Visible
+        if UI.ScreenGui then
+            pcall(function() UI.ScreenGui.Enabled = UI.Visible end)
+        end
+    end
+
+    function UI.Build()
+        local parent = getParentGui()
+        if not parent then return false end
+        local screenGui = newInstance("ScreenGui", {
+            Name = "AetherRaceV4HubUI",
+            ResetOnSpawn = false,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        })
+        if not screenGui then return false end
+        local okParent, parentErr = pcall(function() screenGui.Parent = parent end)
+        if not okParent then Logger.Warn("UI", "parent failed " .. tostring(parentErr)); return false end
+        UI.ScreenGui = screenGui
+
+        local panel = newInstance("Frame", {
+            Name = "Panel",
+            Size = UDim2.new(0, Config.UI.Width, 0, Config.UI.Height),
+            Position = UDim2.new(0, 24, 0, 80),
+            BackgroundColor3 = Color3.fromRGB(18, 18, 24),
+            BorderSizePixel = 0,
+            Active = true,
+        })
+        if not panel then return false end
+        panel.Parent = screenGui
+        UI.Panel = panel
+
+        local corner = newInstance("UICorner", { CornerRadius = UDim.new(0, 10) })
+        if corner then corner.Parent = panel end
+
+        local header = newInstance("Frame", {
+            Name = "Header",
+            Size = UDim2.new(1, 0, 0, 44),
+            BackgroundColor3 = Color3.fromRGB(30, 30, 40),
+            BorderSizePixel = 0,
+            Active = true,
+        })
+        if header then
+            header.Parent = panel
+            UI.Header = header
+        end
+
+        local title = newInstance("TextLabel", {
+            Name = "Title",
+            Size = UDim2.new(1, -84, 1, 0),
+            Position = UDim2.new(0, 10, 0, 0),
+            BackgroundTransparency = 1,
+            Text = tostring(Config.UI.Title),
+            TextColor3 = Color3.fromRGB(235, 235, 245),
+            TextSize = 15,
+            Font = resolveFont(),
+            TextXAlignment = Enum.TextXAlignment.Left,
+        })
+        if title and header then title.Parent = header end
+
+        local minimize = newInstance("TextButton", {
+            Name = "Minimize",
+            Size = UDim2.new(0, 32, 0, 32),
+            Position = UDim2.new(1, -72, 0, 6),
+            BackgroundColor3 = Color3.fromRGB(50, 50, 66),
+            Text = "-",
+            TextColor3 = Color3.fromRGB(235, 235, 245),
+            TextSize = 18,
+            Font = resolveFont(),
+            AutoButtonColor = true,
+        })
+        if minimize and header then
+            minimize.Parent = header
+            UI.MinimizeButton = minimize
+            addConnection(minimize.MouseButton1Click:Connect(function() UI.ToggleMinimized() end))
+        end
+
+        local close = newInstance("TextButton", {
+            Name = "Hide",
+            Size = UDim2.new(0, 32, 0, 32),
+            Position = UDim2.new(1, -36, 0, 6),
+            BackgroundColor3 = Color3.fromRGB(120, 40, 50),
+            Text = "X",
+            TextColor3 = Color3.fromRGB(245, 245, 245),
+            TextSize = 15,
+            Font = resolveFont(),
+            AutoButtonColor = true,
+        })
+        if close and header then
+            close.Parent = header
+            addConnection(close.MouseButton1Click:Connect(function() UI.ToggleVisible() end))
+        end
+
+        local startButton = newInstance("TextButton", {
+            Name = "StartStop",
+            Size = UDim2.new(0, 110, 0, 34),
+            Position = UDim2.new(0, 12, 0, 54),
+            BackgroundColor3 = Color3.fromRGB(40, 90, 70),
+            Text = tostring(Config.UI.StartButtonText),
+            TextColor3 = Color3.fromRGB(240, 240, 240),
+            TextSize = 14,
+            Font = resolveFont(),
+            AutoButtonColor = true,
+        })
+        if startButton then
+            startButton.Parent = panel
+            UI.ToggleButton = startButton
+            addConnection(startButton.MouseButton1Click:Connect(function()
+                if Hub.Main and Hub.Main.Toggle then Hub.Main.Toggle() end
+            end))
+        end
+
+        local farmButton = newInstance("TextButton", {
+            Name = "FarmFragments",
+            Size = UDim2.new(0, 110, 0, 34),
+            Position = UDim2.new(0, 130, 0, 54),
+            BackgroundColor3 = Color3.fromRGB(60, 60, 86),
+            Text = "FRAGMENTS",
+            TextColor3 = Color3.fromRGB(240, 240, 240),
+            TextSize = 13,
+            Font = resolveFont(),
+            AutoButtonColor = true,
+        })
+        if farmButton then
+            farmButton.Parent = panel
+            addConnection(farmButton.MouseButton1Click:Connect(function()
+                if Hub.Main and Hub.Main.RequestStage then Hub.Main.RequestStage("fragment") end
+            end))
+        end
+
+        local statusLabel = newInstance("TextLabel", {
+            Name = "Status",
+            Size = UDim2.new(1, -24, 0, 150),
+            Position = UDim2.new(0, 12, 0, 96),
+            BackgroundTransparency = 1,
+            Text = "status: booting",
+            TextColor3 = Color3.fromRGB(200, 220, 210),
+            TextSize = 13,
+            Font = resolveFont(),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            TextWrapped = true,
+        })
+        if statusLabel then
+            statusLabel.Parent = panel
+            UI.StatusLabel = statusLabel
+        end
+
+        local logLabel = newInstance("TextLabel", {
+            Name = "Log",
+            Size = UDim2.new(1, -24, 0, 130),
+            Position = UDim2.new(0, 12, 0, 252),
+            BackgroundTransparency = 1,
+            Text = "",
+            TextColor3 = Color3.fromRGB(170, 170, 185),
+            TextSize = 12,
+            Font = resolveFont(),
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Bottom,
+            TextWrapped = true,
+        })
+        if logLabel then
+            logLabel.Parent = panel
+            UI.LogLabel = logLabel
+        end
+
+        -- Keo tha bang Touch hoac MouseButton1 tren header.
+        if header then
+            addConnection(header.InputBegan:Connect(function(input)
+                local inputType = input.UserInputType
+                if inputType == Enum.UserInputType.Touch or inputType == Enum.UserInputType.MouseButton1 then
+                    UI.Dragging = true
+                    UI.DragStart = input.Position
+                    local panelPos = UI.Panel.Position
+                    UI.PanelStart = Vector2.new(panelPos.X.Offset, panelPos.Y.Offset)
+                end
+            end))
+            addConnection(header.InputEnded:Connect(function(input)
+                local inputType = input.UserInputType
+                if inputType == Enum.UserInputType.Touch or inputType == Enum.UserInputType.MouseButton1 then
+                    UI.Dragging = false
+                end
+            end))
+        end
+
+        local userInput = Services.UserInputService
+        if userInput then
+            local okToggleEnum, toggleKey = pcall(function() return Enum.KeyCode[Config.UI.ToggleKey] end)
+            if okToggleEnum and toggleKey then
+                addConnection(userInput.InputBegan:Connect(function(input, processed)
+                    if processed then return end
+                    if input.KeyCode == toggleKey then UI.ToggleVisible() end
+                end))
+            end
+            addConnection(userInput.InputChanged:Connect(function(input)
+                if not UI.Dragging or not UI.DragStart or not UI.PanelStart then return end
+                local inputType = input.UserInputType
+                if inputType ~= Enum.UserInputType.Touch and inputType ~= Enum.UserInputType.MouseMovement then return end
+                local delta = input.Position - UI.DragStart
+                setPanelPosition(Vector2.new(UI.PanelStart.X + delta.X, UI.PanelStart.Y + delta.Y))
+            end))
+            addConnection(userInput.InputEnded:Connect(function(input)
+                local inputType = input.UserInputType
+                if inputType == Enum.UserInputType.Touch or inputType == Enum.UserInputType.MouseButton1 then
+                    UI.Dragging = false
+                end
+            end))
+        end
+
+        return true
+    end
+
+    local function buildStatusText()
+        local lines = {}
+        local main = Hub.Main
+        local status = main and main.GetStatus and main.GetStatus() or {}
+        lines[#lines + 1] = "running: " .. tostring(status.Running == true) .. " | stage: " .. tostring(status.Stage or "idle")
+        lines[#lines + 1] = "race: " .. tostring(status.CurrentRace or "?") .. " | sea: " .. tostring((Hub.Player and Hub.Player.GetCurrentSea()) or "?")
+        lines[#lines + 1] = string.format("HP: %s | FullMoon: %s | Hidden: %s", tostring(status.Health or 0), tostring(status.FullMoon == true), tostring(status.Hidden == true))
+        lines[#lines + 1] = string.format("V2: %s | V3: %s | BlueGear: %s", tostring(status.V2 == true), tostring(status.V3 == true), tostring(status.BlueGear == true))
+        lines[#lines + 1] = string.format("Lever: %s | Trial: %s | GearPlaced: %s", tostring(status.Lever == true), tostring(status.Trial == true), tostring(status.GearPlaced == true))
+        lines[#lines + 1] = string.format("Fragment: %s | Level: %s | Beli: %s", tostring((Hub.Utils.GetFragments and Hub.Utils.GetFragments()) or 0), tostring((Hub.Utils.GetLevel and Hub.Utils.GetLevel()) or 0), tostring((Hub.Utils.GetBeli and Hub.Utils.GetBeli()) or 0))
+        lines[#lines + 1] = string.format("Errors: %s | Hops: %s", tostring(status.ConsecutiveErrors or 0), tostring(status.Hops or 0))
+        return table.concat(lines, "\n")
+    end
+
+    local function buildLogText()
+        local history = Logger.GetHistory and Logger.GetHistory() or {}
+        local maxLines = tonumber(Config.UI.MaxLogLines) or 12
+        local lines = {}
+        local start = math.max(1, #history - maxLines + 1)
+        for index = start, #history do
+            local entry = history[index]
+            lines[#lines + 1] = string.format("[%s] %s", tostring(entry.Module), tostring(entry.Message))
+        end
+        return table.concat(lines, "\n")
+    end
+
+    function UI.Refresh()
+        if not UI.Panel then return end
+        local now = os.clock()
+        if now - UI.LastRefreshAt < (tonumber(Config.UI.RefreshInterval) or 0.4) then return end
+        UI.LastRefreshAt = now
+        UI.RefreshCount = UI.RefreshCount + 1
+        if UI.StatusLabel then
+            pcall(function() UI.StatusLabel.Text = buildStatusText() end)
+        end
+        if UI.LogLabel then
+            pcall(function() UI.LogLabel.Text = buildLogText() end)
+        end
+        if UI.ToggleButton then
+            local running = Hub.Main and Hub.Main.IsRunning and Hub.Main.IsRunning() or false
+            pcall(function()
+                UI.ToggleButton.Text = running and tostring(Config.UI.StopButtonText) or tostring(Config.UI.StartButtonText)
+                UI.ToggleButton.BackgroundColor3 = running and Color3.fromRGB(110, 50, 50) or Color3.fromRGB(40, 90, 70)
+            end)
+        end
+    end
+
+    function UI.Init()
+        if not Config.ModuleEnabled.UI then return false end
+        local okBuild = UI.Build()
+        if not okBuild then
+            Logger.Warn("UI", "khong tao duoc ScreenGui - tiep tuc khong co UI")
+            return false
+        end
+        return true
+    end
+
+    function UI.Update(_)
+        UI.Refresh()
+    end
+
+    function UI.Destroy()
+        for index = #UI.Connections, 1, -1 do
+            local connection = UI.Connections[index]
+            UI.Connections[index] = nil
+            if connection then pcall(function() connection:Disconnect() end) end
+        end
+        if UI.ScreenGui then pcall(function() UI.ScreenGui:Destroy() end) end
+        UI.ScreenGui = nil
+        UI.Panel = nil
+        UI.Header = nil
+        UI.StatusLabel = nil
+        UI.LogLabel = nil
+        UI.ToggleButton = nil
+        UI.MinimizeButton = nil
+        UI.Dragging = false
+    end
+end
+
+-- ============================================================================
+-- MAIN: FSM dieu phoi, vong Update pcall tung module, token huy sach.
+-- ============================================================================
+do
+    local Main = {
+        Running = false,
+        Destroyed = false,
+        Stage = "idle",
+        CurrentRace = nil,
+        ConsecutiveErrors = 0,
+        LastError = nil,
+        StartedAt = 0,
+        LoopCount = 0,
+        Token = nil,
+        ManualStage = nil,
+    }
+    Hub.Main = Main
+    Hub.Modules.Main = Main
+
+    local Config = Hub.Config
+    local Logger = Hub.Logger
+
+    local MODULE_ORDER = {
+        "Player", "Movement", "Survival", "Combat", "Farm",
+        "RaceV2V3", "Gear", "DoughKing", "Fragment", "MoonHunter",
+        "ServerHop", "RaceV4Trial", "Stats", "UI",
+    }
+
+    local function newToken()
+        return { Cancelled = false }
+    end
+
+    local function cancelToken()
+        if Main.Token then Main.Token.Cancelled = true end
+    end
+
+    local function stageSet(stage)
+        if Main.Stage ~= stage then
+            Main.Stage = stage
+            Hub.Runtime.CurrentAction = stage
+            Logger.Info("Main", "stage -> " .. tostring(stage))
+        end
+    end
+
+    local function refreshRace()
+        if Hub.RaceV2V3 and Hub.RaceV2V3.GetCurrentRace then
+            Main.CurrentRace = Hub.RaceV2V3.GetCurrentRace()
+        else
+            Main.CurrentRace = Config.Races.Selected
+        end
+        return Main.CurrentRace
+    end
+
+    local function callStage(stage, token)
+        if stage == "v2v3" then
+            local race = refreshRace()
+            local ok, reason = Hub.RaceV2V3.RunRace(race, { Token = token })
+            if ok then
+                Hub.Stats.SetFlag("V2_" .. race, true)
+                Hub.Stats.SetFlag("V3_" .. race, true)
+                Hub.Stats.SetTier(race, 3)
+                return "mirage"
+            end
+            if reason == "teleporting" then return "v2v3" end
+            return "v2v3"
+        elseif stage == "fragment" then
+            Hub.Fragment.EnsureFragments(tonumber(Config.Fragment.TargetDefault) or 20000, { Token = token, Timeout = 300 })
+            return "v2v3"
+        elseif stage == "mirage" then
+            local ok, reason = Hub.Gear.RunMirage(token)
+            if ok then return "lever" end
+            if reason == "not_night" or reason == "not_full_moon" then return "moon" end
+            return "mirage"
+        elseif stage == "moon" then
+            if Hub.MoonHunter and Hub.MoonHunter.IsFullMoon() then return "mirage" end
+            return "moon"
+        elseif stage == "lever" then
+            local ok, reason = Hub.Gear.PullLever(token)
+            if ok then return "trial" end
+            if reason == "teleporting" then return "lever" end
+            return "lever"
+        elseif stage == "trial" then
+            local race = refreshRace()
+            local ok, reason = Hub.RaceV4Trial.RunTrial(race, { Token = token })
+            if ok then return "hatch" end
+            if reason == "teleporting" then return "trial" end
+            return "trial"
+        elseif stage == "hatch" then
+            local ok = Hub.RaceV4Trial.RunHatchTraining(token)
+            if ok then return "upgrade" end
+            return "upgrade"
+        elseif stage == "upgrade" then
+            Hub.RaceV4Trial.UpgradeGear(token)
+            return "clock"
+        elseif stage == "clock" then
+            local ok, reason = Hub.Gear.PlaceGear(token)
+            if ok then
+                local race = refreshRace()
+                Hub.Stats.SetFlag("V4_" .. tostring(race), true)
+                Hub.Stats.SetTier(race, 4)
+                return "race_done"
+            end
+            if reason == "trial_not_completed" then return "trial" end
+            return "clock"
+        elseif stage == "race_done" then
+            if Config.Races.Mode == "ALL" and Config.ServerHop.Enabled and Hub.ServerHop then
+                local okHop = Hub.ServerHop.HopNext("next_race")
+                if okHop then Hub.Stats.AddCounter("Hops", 1) end
+                return "v2v3"
+            end
+            if Config.Races.Mode == "ALL" then
+                -- Chi co 1 nhan vat tren server: mo lai chu trinh de kiem tra lai cac buoc con thieu.
+                return "v2v3"
+            end
+            task.wait(1.0)
+            return "idle"
+        end
+        return "v2v3"
+    end
+
+    local function runAutomation()
+        if not Main.Running then return end
+        if not Main.Token or Main.Token.Cancelled then Main.Token = newToken() end
+        local token = Main.Token
+        if Main.ManualStage then
+            local manual = Main.ManualStage
+            Main.ManualStage = nil
+            stageSet(manual)
+        end
+        local nextStage = callStage(Main.Stage == "idle" and "v2v3" or Main.Stage, token)
+        stageSet(nextStage)
+    end
+
+    function Main.GetStatus()
+        local humanoid = Hub.Player and Hub.Player.GetHumanoid()
+        local health = 0
+        if humanoid then
+            local ok, value = pcall(function() return humanoid.Health end)
+            if ok then health = tonumber(value) or 0 end
+        end
+        local race = Main.CurrentRace or Config.Races.Selected
+        return {
+            Running = Main.Running,
+            Stage = Main.Stage,
+            CurrentRace = race,
+            Health = health,
+            Hidden = Hub.Survival and Hub.Survival.IsHidden() or false,
+            FullMoon = Hub.MoonHunter and Hub.MoonHunter.IsFullMoon() or false,
+            V2 = Hub.Stats and Hub.Stats.GetFlag("V2_" .. tostring(race)) or false,
+            V3 = Hub.Stats and Hub.Stats.GetFlag("V3_" .. tostring(race)) or false,
+            BlueGear = Hub.Stats and Hub.Stats.GetFlag("BlueGearObtained") or false,
+            Lever = Hub.Stats and Hub.Stats.GetFlag("TempleLeverPulled") or false,
+            Trial = Hub.Stats and Hub.Stats.GetFlag("TrialV4Completed") or false,
+            GearPlaced = Hub.Stats and Hub.Stats.GetFlag("GearPlaced") or false,
+            ConsecutiveErrors = Main.ConsecutiveErrors,
+            Hops = Hub.Stats and Hub.Stats.GetCounter("Hops") or 0,
+        }
+    end
+
+    function Main.IsRunning() return Main.Running == true end
+
+    function Main.Start()
+        if Main.Running then return true end
+        Main.Running = true
+        Main.Token = newToken()
+        Main.ConsecutiveErrors = 0
+        Hub.Runtime.Running = true
+        Hub.Runtime.StartedAt = os.clock()
+        Logger.Info("Main", "automation START")
+        return true
+    end
+
+    function Main.Stop()
+        if not Main.Running then return true end
+        Main.Running = false
+        Hub.Runtime.Running = false
+        cancelToken()
+        Hub.Combat.Stop()
+        Hub.Movement.Cancel()
+        stageSet("idle")
+        Logger.Info("Main", "automation STOP")
+        return true
+    end
+
+    function Main.Toggle()
+        if Main.Running then Main.Stop() else Main.Start() end
+        return Main.Running
+    end
+
+    function Main.RequestStage(stageName)
+        Main.ManualStage = stageName
+        if not Main.Running then Main.Start() end
+        return true
+    end
+
+    local function moduleUpdate(name)
+        local target = Hub[name] or Hub.Modules[name]
+        if not target or type(target.Update) ~= "function" then return true end
+        local ok, err = pcall(target.Update, 0.1)
+        if not ok then
+            Main.LastError = tostring(name) .. ":" .. tostring(err)
+            Main.ConsecutiveErrors = Main.ConsecutiveErrors + 1
+            if Main.ConsecutiveErrors <= 5 then
+                Logger.Warn("Main", "update error " .. Main.LastError)
+            end
+            return false
+        end
+        return true
+    end
+
+    local function loopOnce()
+        Main.LoopCount = Main.LoopCount + 1
+        -- P0/P1: anti afk, player cache, survival luon chay ke ca khi Stop.
+        pcall(Hub.AntiAFK.Update, 0.1)
+        moduleUpdate("Player")
+        moduleUpdate("Survival")
+        moduleUpdate("MoonHunter")
+        moduleUpdate("AntiKick")
+        if Main.Running and not Hub.Survival.IsHidden() then
+            local okRun, runErr = pcall(runAutomation)
+            if okRun then
+                Main.ConsecutiveErrors = 0
+            else
+                Main.ConsecutiveErrors = Main.ConsecutiveErrors + 1
+                Main.LastError = tostring(runErr)
+                Logger.Error("Main", "automation error " .. Main.LastError)
+                if Main.ConsecutiveErrors > 5 then
+                    Logger.Warn("Main", "qua nhieu loi lien tiep - reset ve v2v3")
+                    Main.ConsecutiveErrors = 0
+                    stageSet("v2v3")
+                    task.wait(1)
+                end
+            end
+        end
+        moduleUpdate("Fragment")
+        moduleUpdate("Stats")
+        moduleUpdate("UI")
+    end
+
+    function Main.Init()
+        Main.Destroyed = false
+        Hub.Runtime.Running = false
+        Logger.Info("Main", string.format("%s v%s [%s]", tostring(Config.Meta.Name), tostring(Config.Meta.Version), tostring(Config.Meta.Platform)))
+        for index = 1, #MODULE_ORDER do
+            local name = MODULE_ORDER[index]
+            local target = Hub[name] or Hub.Modules[name]
+            local enabled = Config.ModuleEnabled[name]
+            if enabled == false then
+                Logger.Info("Main", "module " .. name .. " disabled_by_config")
+            elseif target and type(target.Init) == "function" then
+                local ok, err = pcall(target.Init)
+                if not ok then Logger.Error("Main", "Init " .. name .. " failed: " .. tostring(err)) end
+            end
+        end
+        Main.Running = Config.General and Config.General.AutoStart or false
+        Main.CurrentRace = refreshRace()
+        if Main.Running then Main.Token = newToken() end
+        stageSet("v2v3")
+        return true
+    end
+
+    function Main.StartLoop()
+        if Main.LoopThreadStarted then return end
+        Main.LoopThreadStarted = true
+        local tickInterval = tonumber(Config.General.MainTickInterval) or 0.1
+        task.spawn(function()
+            while not Main.Destroyed do
+                local tickStart = os.clock()
+                pcall(loopOnce)
+                local elapsed = os.clock() - tickStart
+                local waitTime = tickInterval - elapsed
+                if waitTime < 0.03 then waitTime = 0.03 end
+                task.wait(waitTime)
+            end
+        end)
+    end
+
+    function Main.Destroy()
+        Main.Stop()
+        Main.Destroyed = true
+        Hub.Runtime.Running = false
+    end
+end
+
+-- ============================================================================
+-- DESTROY: goi Destroy cua tat ca module theo thu tu nguoc, luu Stats.
+-- ============================================================================
+do
+    local Destroy = {
+        Done = false,
+        DestroyedModules = 0,
+    }
+    Hub.Destroy = Destroy
+    Hub.Modules.Destroy = Destroy
+
+    local ORDER = {
+        "Main", "UI", "Stats", "RaceV4Trial", "ServerHop", "MoonHunter",
+        "Fragment", "DoughKing", "Gear", "RaceV2V3", "Farm", "Combat",
+        "Survival", "Movement", "Player", "AntiKick", "AntiAFK",
+    }
+
+    function Destroy.All()
+        if Destroy.Done then return true end
+        Destroy.Done = true
+        for index = 1, #ORDER do
+            local name = ORDER[index]
+            local target = Hub[name] or Hub.Modules[name]
+            if target and type(target.Destroy) == "function" then
+                local ok, err = pcall(target.Destroy)
+                Destroy.DestroyedModules = Destroy.DestroyedModules + 1
+                if not ok then Hub.Logger.Warn("Destroy", name .. " destroy failed: " .. tostring(err)) end
+            end
+        end
+        Hub.Runtime.Running = false
+        local okGenv, genv = pcall(function() return getgenv() end)
+        if okGenv and type(genv) == "table" then
+            pcall(function() genv.AetherRaceV4Hub = nil end)
+        end
+        return true
+    end
+
+    Hub.DestroyAll = Destroy.All
+end
+
+-- ============================================================================
+-- BOOTSTRAP: khoi dong Hub, expose getgenv().AetherRaceV4Hub.
+-- ============================================================================
+do
+    local okGenv, genv = pcall(function() return getgenv() end)
+    if okGenv and type(genv) == "table" then
+        genv.AetherRaceV4Hub = Hub
+    end
+    pcall(function()
+        Hub.AntiAFK.Init()
+        Hub.AntiKick.Init()
+        Hub.Main.Init()
+        Hub.Main.StartLoop()
+    end)
+end
+
+
